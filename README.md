@@ -19,7 +19,7 @@ BharatHome Value helps homeowners in India estimate:
 |-------|-----------|
 | Frontend | React + Vite, React Router, Chart.js |
 | Backend | Spring Boot 3.4 (Java 17) |
-| Database | MySQL (Aiven Cloud) |
+| Database | PostgreSQL (Supabase) |
 | Auth | JWT + Google OAuth2 |
 | Email | Brevo (Transactional Email API) |
 | Deployment | Vercel (Frontend) + Render (Backend) |
@@ -32,7 +32,7 @@ BharatHome Value helps homeowners in India estimate:
 - Node.js 18+
 - Java 17+
 - Maven 3.8+
-- MySQL (local or cloud)
+- PostgreSQL (local or cloud)
 
 ---
 
@@ -63,9 +63,10 @@ npm run dev
 cd Database/demo
 
 # Set environment variables (create application-local.properties or set in your IDE):
-SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/bharathome_db
-SPRING_DATASOURCE_USERNAME=root
-SPRING_DATASOURCE_PASSWORD=yourpassword
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/postgres
+SPRING_DATASOURCE_USERNAME=postgres
+SPRING_DATASOURCE_PASSWORD=your_local_postgres_password
+# For Supabase, use the session-pooler host and user, and append ?sslmode=require to the JDBC URL.
 BREVO_API_KEY=your_brevo_api_key
 FRONTEND_URL=https://www.bharathomevalue.live
 ADMIN_EMAIL=your_admin_email_here
@@ -89,7 +90,7 @@ mvn spring-boot:run
 ### Backend (Render / application.properties)
 | Variable | Description |
 |----------|-------------|
-| `SPRING_DATASOURCE_URL` | MySQL connection string |
+| `SPRING_DATASOURCE_URL` | PostgreSQL JDBC connection string |
 | `SPRING_DATASOURCE_USERNAME` | DB username |
 | `SPRING_DATASOURCE_PASSWORD` | DB password |
 | `BREVO_API_KEY` | Brevo email service API key |
