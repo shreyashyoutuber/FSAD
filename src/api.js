@@ -52,6 +52,31 @@ export const fetchUsers = async () => {
     return response.json();
 };
 
+export const generatePlannerLayout = async (requirements) => {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/planner/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requirements),
+        timeout: 90000,
+    });
+    if (!response.ok) {
+        let message = "AI plan generation failed.";
+        const responseCopy = response.clone();
+        try {
+            const errorData = await response.json();
+            message = errorData.message || errorData.error || message;
+            if (errorData.errors) {
+                message = `${message}: ${Object.values(errorData.errors).join(", ")}`;
+            }
+        } catch {
+            const text = await responseCopy.text();
+            message = text || message;
+        }
+        throw new Error(message);
+    }
+    return response.json();
+};
+
 // ── OTP ──────────────────────────────────────────────────────────────────────
 export const sendOtp = async (email, name) => {
     const response = await fetchWithTimeout(`${API_BASE_URL}/auth/send-otp`, {

@@ -73,6 +73,9 @@ ADMIN_EMAIL=your_admin_email_here
 ADMIN_PASSWORD=your_secure_password_here
 GOOGLE_CLIENT_ID=your_google_client_id
 GOOGLE_CLIENT_SECRET=your_google_client_secret
+GEMINI_API_KEY=your_google_ai_studio_api_key
+# Optional; defaults to gemini-3.5-flash-lite
+GEMINI_MODEL=gemini-3.5-flash-lite
 
 # Run the backend
 mvn spring-boot:run
@@ -100,6 +103,10 @@ mvn spring-boot:run
 | `GOOGLE_CLIENT_ID` | Google OAuth2 client ID |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth2 client secret |
 | `JWT_SECRET` | Secret key for JWT signing |
+| `GEMINI_API_KEY` | Server-side Google Gemini API key used by the guided floor-plan concept generator |
+| `GEMINI_MODEL` | Gemini model name (optional; defaults to `gemini-3.5-flash-lite`) |
+
+The guided planner sends plot dimensions, setbacks, room counts, and design preferences to Gemini. The backend checks returned room counts, plot/setback containment, floor numbers, and room overlap before showing a layout. These checks do not establish compliance with local building codes, accessibility, structural safety, permits, or construction feasibility. Treat all output as a preliminary concept and have a qualified local professional review it. Provider availability, quotas, pricing, and data handling depend on Google's current terms.
 
 ---
 

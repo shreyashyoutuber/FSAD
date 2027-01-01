@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Stage, Layer, Rect, Text as KonvaText, Line, Group, Transformer } from 'react-konva'
 import { Toast, useToast } from '../components/Toast'
 import FloorPlanner3DViewer from '../components/FloorPlanner3DViewer'
+import { generatePlannerLayout } from '../api'
 
 const STORAGE_KEY = 'bhv_planner_projects_v1'
 const DEFAULT_UNIT = 'ft'
@@ -485,6 +486,58 @@ function generatePlanFromRequirements(req) {
     return project
 }
 
+function generateProjectFromAiLayout(requirements, layout) {
+    const project = createBlankProject(requirements.projectName, requirements)
+    const floorCount = clamp(Number(requirements.floors || 1), 1, 4)
+    project.plot = {
+        width: requirements.plotWidth,
+        length: requirements.plotLength,
+        unit: requirements.unit || 'ft',
+        roadDirection: requirements.roadDirection,
+        northDirection: requirements.northDirection,
+        entranceDirection: requirements.entranceDirection,
+        frontSetback: requirements.frontSetback,
+        rearSetback: requirements.rearSetback,
+        leftSetback: requirements.leftSetback,
+        rightSetback: requirements.rightSetback,
+        vastu: requirements.vastu,
+        style: requirements.style,
+        budget: requirements.budget,
+    }
+    project.meta = {
+        requirements: clone(requirements),
+        unit: requirements.unit || 'ft',
+        scale: requirements.scale || '1:100',
+        mode: 'ai',
+        aiNotes: layout.notes || [],
+    }
+    project.floors = Array.from({ length: floorCount }, (_, index) => {
+        const name = index === 3 ? 'Third Floor' : FLOOR_LEVELS[index] || `Floor ${index + 1}`
+        const floor = createFloor(name, name)
+        floor.elements.push(createPlot(requirements.plotWidth, requirements.plotLength, 'ft'))
+        return floor
+    })
+
+    layout.rooms.forEach((room) => {
+        const floor = project.floors[room.floor - 1]
+        const kind = room.kind
+        const name = (room.name || kindLabels[kind] || 'Room').trim().slice(0, 60)
+        floor.elements.push(createRoom(kind, room.xFt, room.yFt, room.widthFt, room.lengthFt, {
+            name,
+            areaLabel: kindLabels[kind] || kind,
+            level: floor.level,
+        }))
+    })
+
+    project.versions = [{
+        id: uid('version'),
+        label: 'AI concept',
+        createdAt: new Date().toISOString(),
+        snapshot: clone(project),
+    }]
+    return project
+}
+
 function scaleRoomByName(project, floorId, matcher, factor = 1.1) {
     const next = clone(project)
     const floor = next.floors.find(f => f.id === floorId) || next.floors[0]
@@ -711,8 +764,10 @@ export default function PlannerPage() {
     const [projectId, setProjectId] = useState(null)
     const [history, setHistory] = useState([])
     const [future, setFuture] = useState([])
-    const [aiRequest, setAiRequest] = useState({ ...DEFAULT_REQUIREMENTS })
+    const [aiRequest, setAiRequest] = useState({ ...DEFAULT_REQUIREMENTS, plotWidth: '', plotLength: '' })
     const [project, setProject] = useState(() => generatePlanFromRequirements(DEFAULT_REQUIREMENTS))
+    const [hasGeneratedPlan, setHasGeneratedPlan] = useState(false)
+    const [isGeneratingPlan, setIsGeneratingPlan] = useState(false)
 
     const canvasWidth = 1100
     const canvasHeight = 740
@@ -738,12 +793,20 @@ export default function PlannerPage() {
         setProjectList(saved)
         if (saved.length > 0) {
             const current = saved[0]
+            const savedUnit = current.plot?.unit || DEFAULT_UNIT
             setProject(current)
             setProjectId(current.id)
             setProjectName(current.name)
-            setAiRequest(current.meta?.requirements || DEFAULT_REQUIREMENTS)
-            setUnit(current.plot?.unit || DEFAULT_UNIT)
+            setAiRequest({
+                ...DEFAULT_REQUIREMENTS,
+                ...current.meta?.requirements,
+                plotWidth: unitConfig[savedUnit].fromFt(current.plot?.width ?? DEFAULT_REQUIREMENTS.plotWidth),
+                plotLength: unitConfig[savedUnit].fromFt(current.plot?.length ?? DEFAULT_REQUIREMENTS.plotLength),
+                unit: savedUnit,
+            })
+            setUnit(savedUnit)
             setSelectedFloorId(current.floors[0]?.id || null)
+            setHasGeneratedPlan(true)
         }
     }, [userEmail])
 
@@ -820,8 +883,16 @@ export default function PlannerPage() {
         setProject(found)
         setProjectId(found.id)
         setProjectName(found.name)
-        setAiRequest(found.meta?.requirements || DEFAULT_REQUIREMENTS)
-        setUnit(found.plot?.unit || DEFAULT_UNIT)
+        const savedUnit = found.plot?.unit || DEFAULT_UNIT
+        setAiRequest({
+            ...DEFAULT_REQUIREMENTS,
+            ...found.meta?.requirements,
+            plotWidth: unitConfig[savedUnit].fromFt(found.plot?.width ?? DEFAULT_REQUIREMENTS.plotWidth),
+            plotLength: unitConfig[savedUnit].fromFt(found.plot?.length ?? DEFAULT_REQUIREMENTS.plotLength),
+            unit: savedUnit,
+        })
+        setUnit(savedUnit)
+        setHasGeneratedPlan(true)
         setSelectedFloorId(found.floors[0]?.id || null)
         setSelectedElementId(null)
         toast.info(`Loaded ${found.name}`)
@@ -852,17 +923,106 @@ export default function PlannerPage() {
         })
     }
 
-    const handleGenerateAI = () => {
-        const next = generatePlanFromRequirements({ ...DEFAULT_REQUIREMENTS, ...aiRequest, unit })
-        next.name = aiRequest.projectName || projectName
-        next.id = projectId || uid('project')
-        next.activeFloorId = next.floors[0]?.id || null
-        setProject(next)
-        setProjectName(next.name)
-        setSelectedFloorId(next.floors[0]?.id || null)
-        setSelectedElementId(null)
-        setMode('manual')
-        toast.success('AI floor plan generated.')
+    const changeRequestUnit = (nextUnit) => {
+        setAiRequest(prev => {
+            const previousUnit = prev.unit || DEFAULT_UNIT
+            const convert = value => value === '' ? '' : unitConfig[nextUnit].fromFt(unitConfig[previousUnit].toFt(value))
+            return {
+                ...prev,
+                unit: nextUnit,
+                plotWidth: convert(prev.plotWidth),
+                plotLength: convert(prev.plotLength),
+            }
+        })
+    }
+
+    const handleGenerateAI = async () => {
+        const width = Number(aiRequest.plotWidth)
+        const length = Number(aiRequest.plotLength)
+        if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(length) || length <= 0) {
+            toast.error('Enter a valid plot width and length to create a plan.')
+            return
+        }
+
+        const selectedUnit = aiRequest.unit || unit
+        const plotWidthFt = unitConfig[selectedUnit].toFt(width)
+        const plotLengthFt = unitConfig[selectedUnit].toFt(length)
+        const setbacks = {
+            frontSetback: Number(aiRequest.frontSetback),
+            rearSetback: Number(aiRequest.rearSetback),
+            leftSetback: Number(aiRequest.leftSetback),
+            rightSetback: Number(aiRequest.rightSetback),
+        }
+        if (Object.values(setbacks).some(value => !Number.isFinite(value) || value < 0)
+            || plotWidthFt <= setbacks.leftSetback + setbacks.rightSetback
+            || plotLengthFt <= setbacks.frontSetback + setbacks.rearSetback) {
+            toast.error('Check the plot dimensions and non-negative setbacks; they must leave a buildable area.')
+            return
+        }
+        const requirements = {
+            ...DEFAULT_REQUIREMENTS,
+            ...aiRequest,
+            plotWidth: plotWidthFt,
+            plotLength: plotLengthFt,
+            unit: selectedUnit,
+            ...setbacks,
+        }
+        const roomKinds = ['living', 'kitchen', 'dining', 'bedroom', 'bathroom', 'pooja', 'study', 'staircase', 'parking', 'balcony', 'utility', 'store', 'garden']
+        const rooms = roomKinds.map(kind => ({
+            kind,
+            count: Number(requirements[kind] || 0),
+        }))
+        if (rooms.some(room => !Number.isInteger(room.count) || room.count < 0 || room.count > 12)
+            || !Number.isInteger(Number(requirements.floors)) || requirements.floors < 1 || requirements.floors > 4) {
+            toast.error('Room counts must be whole numbers from 0 to 12 and floors must be from 1 to 4.')
+            return
+        }
+        const totalRooms = rooms.reduce((total, room) => total + room.count, 0)
+        if (totalRooms < 1 || totalRooms > 60) {
+            toast.error('Choose between 1 and 60 rooms for your concept plan.')
+            return
+        }
+        const specialRequirements = [
+            requirements.specialRequirements,
+            requirements.preferredRoomSizes ? `Preferred room sizes: ${requirements.preferredRoomSizes}` : '',
+        ].filter(Boolean).join('\n')
+        if (specialRequirements.length > 1000) {
+            toast.error('Keep special requirements and preferred room sizes under 1,000 characters.')
+            return
+        }
+
+        setIsGeneratingPlan(true)
+        try {
+            const layout = await generatePlannerLayout({
+                plotWidthFt,
+                plotLengthFt,
+                ...Object.fromEntries(Object.entries(setbacks).map(([key, value]) => [`${key}Ft`, value])),
+                floors: Number(requirements.floors),
+                rooms,
+                style: requirements.style,
+                specialRequirements,
+                roadDirection: requirements.roadDirection,
+                entranceDirection: requirements.entranceDirection,
+                vastu: requirements.vastu,
+            })
+            const next = generateProjectFromAiLayout(requirements, layout)
+            next.name = aiRequest.projectName || projectName
+            next.id = projectId || uid('project')
+            next.activeFloorId = next.floors[0]?.id || null
+            setProject(next)
+            setProjectName(next.name)
+            setUnit(selectedUnit)
+            setHasGeneratedPlan(true)
+            setSelectedFloorId(next.floors[0]?.id || null)
+            setSelectedElementId(null)
+            setMode('manual')
+            toast.success('AI concept generated and passed basic geometry checks. It is not construction-approved; get professional review.')
+            if (layout.notes?.length) toast.info(layout.notes[0])
+        } catch (error) {
+            toast.error(error.message || 'AI plan generation failed. Please try again.')
+        } finally {
+            setIsGeneratingPlan(false)
+        }
     }
 
     const handleAiModify = () => {
@@ -1080,7 +1240,7 @@ export default function PlannerPage() {
             </head>
             <body>
                 <h1>${projectName}</h1>
-                <p>Preliminary AI-generated planning concept. Review with a qualified architect/engineer before construction.</p>
+                <p>Preliminary concept layout. Review with a qualified architect/engineer before construction.</p>
                 <img src="${dataUrl}" />
                 <script>window.print()</script>
             </body>
@@ -1102,6 +1262,95 @@ export default function PlannerPage() {
             rotation: el.rotation || 0,
             color: el.stroke || '#1e293b',
         }))
+
+    if (!hasGeneratedPlan) {
+        const requestedUnit = aiRequest.unit || DEFAULT_UNIT
+        const dimensionLabel = requestedUnit === 'ft' ? 'ft' : requestedUnit
+        return (
+            <div className="planner-page" style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #fffaf3 0%, #ffffff 40%, #f8fafc 100%)', color: '#0f172a' }}>
+                <style>{`
+                    .planner-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,0.85); }
+                    .planner-panel { background: rgba(255,255,255,0.92); border: 1px solid rgba(226,232,240,0.95); border-radius: 22px; box-shadow: 0 18px 40px rgba(15,23,42,0.08); }
+                    .planner-toolbar-btn { border: 1px solid #e5e7eb; background: white; border-radius: 12px; padding: 10px 12px; font-weight: 800; cursor: pointer; }
+                    .planner-input { width: 100%; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 12px; font-size: 14px; outline: none; }
+                    .planner-helper { font-size: 12px; color: #64748b; line-height: 1.6; }
+                    @media (max-width: 640px) { .planner-header { align-items: flex-start; flex-direction: column; } }
+                `}</style>
+                <Toast toasts={toasts} removeToast={removeToast} />
+                <header className="planner-header">
+                    <div>
+                        <h1>Home Layout Planner</h1>
+                        <p>Start with your plot dimensions to create a measured concept layout.</p>
+                    </div>
+                    <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>
+                </header>
+                <main style={{ maxWidth: 900, margin: '32px auto', padding: 24 }}>
+                    <section className="planner-panel" style={{ padding: 24 }}>
+                        <h2 style={{ marginTop: 0 }}>Tell us about your plot</h2>
+                        <p className="planner-helper">
+                            Gemini creates a preliminary room layout, then the app checks room counts, plot setbacks, and room overlap. This is not a permit-ready, code-compliant, or structurally verified plan. Only the plot and design requirements you enter are sent to Google; do not include personal or sensitive information.
+                        </p>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, marginTop: 20 }}>
+                            <div>
+                                <label className="planner-helper">Project name</label>
+                                <input className="planner-input" value={aiRequest.projectName} onChange={(e) => setAiRequest(prev => ({ ...prev, projectName: e.target.value }))} />
+                            </div>
+                            <div>
+                                <label className="planner-helper">Measurement unit</label>
+                                <select className="planner-input" value={requestedUnit} onChange={(e) => changeRequestUnit(e.target.value)}>
+                                    <option value="ft">Feet</option>
+                                    <option value="m">Meters</option>
+                                    <option value="cm">Centimeters</option>
+                                    <option value="mm">Millimeters</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="planner-helper">Plot width ({dimensionLabel}) *</label>
+                                <input className="planner-input" type="number" min="0.1" step="any" required value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: e.target.value }))} placeholder={`e.g. ${requestedUnit === 'ft' ? '30' : requestedUnit === 'm' ? '9' : '900'}`} />
+                            </div>
+                            <div>
+                                <label className="planner-helper">Plot length ({dimensionLabel}) *</label>
+                                <input className="planner-input" type="number" min="0.1" step="any" required value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: e.target.value }))} placeholder={`e.g. ${requestedUnit === 'ft' ? '50' : requestedUnit === 'm' ? '15' : '1500'}`} />
+                            </div>
+                            {['frontSetback', 'rearSetback', 'leftSetback', 'rightSetback'].map(field => (
+                                <div key={field}>
+                                    <label className="planner-helper">{field.replace('Setback', ' setback')} ({dimensionLabel})</label>
+                                    <input className="planner-input" type="number" min="0" step="any"
+                                        value={unitConfig[requestedUnit].fromFt(aiRequest[field]).toFixed(2)}
+                                        onChange={(e) => setAiRequest(prev => ({ ...prev, [field]: unitConfig[requestedUnit].toFt(e.target.value) }))} />
+                                </div>
+                            ))}
+                            <div>
+                                <label className="planner-helper">Floors</label>
+                                <input className="planner-input" type="number" min="1" max="4" value={aiRequest.floors} onChange={(e) => setAiRequest(prev => ({ ...prev, floors: Number(e.target.value) }))} />
+                            </div>
+                            <div>
+                                <label className="planner-helper">Bedrooms</label>
+                                <input className="planner-input" type="number" min="1" max="12" value={aiRequest.bedrooms} onChange={(e) => setAiRequest(prev => ({ ...prev, bedrooms: Number(e.target.value) }))} />
+                            </div>
+                            <div>
+                                <label className="planner-helper">Bathrooms</label>
+                                <input className="planner-input" type="number" min="1" max="12" value={aiRequest.bathrooms} onChange={(e) => setAiRequest(prev => ({ ...prev, bathrooms: Number(e.target.value) }))} />
+                            </div>
+                            <div>
+                                <label className="planner-helper">Road side</label>
+                                <select className="planner-input" value={aiRequest.roadDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, roadDirection: e.target.value }))}>
+                                    <option>North</option><option>South</option><option>East</option><option>West</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="planner-helper">Entrance direction</label>
+                                <select className="planner-input" value={aiRequest.entranceDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, entranceDirection: e.target.value }))}>
+                                    <option>East</option><option>West</option><option>North</option><option>South</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button className="planner-toolbar-btn" style={{ marginTop: 20, background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleGenerateAI} disabled={isGeneratingPlan}>{isGeneratingPlan ? 'Generating with AI...' : 'Generate AI concept floor plan'}</button>
+                    </section>
+                </main>
+            </div>
+        )
+    }
 
     return (
         <div className="planner-page" style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #fffaf3 0%, #ffffff 40%, #f8fafc 100%)', color: '#0f172a' }}>
@@ -1127,10 +1376,10 @@ export default function PlannerPage() {
             <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 24px', borderBottom: '1px solid #eef2f7', background: 'rgba(255,255,255,0.85)', position: 'sticky', top: 0, zIndex: 40, backdropFilter: 'blur(12px)' }}>
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                        <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0 }}>AI Architecture Planner</h1>
+                        <h1 style={{ fontSize: 28, fontWeight: 900, margin: 0 }}>Home Layout Planner</h1>
                         <span className="planner-chip">BharatHome Value</span>
                     </div>
-                    <p style={{ margin: '6px 0 0', color: '#64748b' }}>Design, plan and customize your dream home.</p>
+                    <p style={{ margin: '6px 0 0', color: '#64748b' }}>Create and customize a measured concept layout. Not a construction-ready plan.</p>
                 </div>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                     <select className="planner-input" style={{ width: 220 }} value={projectId || ''} onChange={(e) => loadProject(e.target.value)}>
@@ -1144,7 +1393,7 @@ export default function PlannerPage() {
             <div className="planner-shell">
                 <aside className="planner-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
                     <div style={{ display: 'flex', gap: 8 }}>
-                        <button className={`planner-toolbar-btn ${mode === 'ai' ? 'active' : ''}`} onClick={() => setMode('ai')}>AI PLAN</button>
+                        <button className={`planner-toolbar-btn ${mode === 'ai' ? 'active' : ''}`} onClick={() => setMode('ai')}>GUIDED PLAN</button>
                         <button className={`planner-toolbar-btn ${mode === 'manual' ? 'active' : ''}`} onClick={() => setMode('manual')}>DESIGN YOURSELF</button>
                     </div>
 
@@ -1154,9 +1403,25 @@ export default function PlannerPage() {
                                 <label className="planner-helper">Project name</label>
                                 <input className="planner-input" value={aiRequest.projectName} onChange={(e) => setAiRequest(prev => ({ ...prev, projectName: e.target.value }))} />
                             </div>
+                            <div>
+                                <label className="planner-helper">Measurement unit</label>
+                                <select className="planner-input" value={aiRequest.unit || unit} onChange={(e) => changeRequestUnit(e.target.value)}>
+                                    <option value="ft">Feet</option><option value="m">Meters</option><option value="cm">Centimeters</option><option value="mm">Millimeters</option>
+                                </select>
+                            </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Plot width</label><input className="planner-input" type="number" value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: Number(e.target.value) }))} /></div>
-                                <div><label className="planner-helper">Plot length</label><input className="planner-input" type="number" value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: Number(e.target.value) }))} /></div>
+                                <div><label className="planner-helper">Plot width ({aiRequest.unit || unit})</label><input className="planner-input" type="number" value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: e.target.value }))} /></div>
+                                <div><label className="planner-helper">Plot length ({aiRequest.unit || unit})</label><input className="planner-input" type="number" value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: e.target.value }))} /></div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                {['frontSetback', 'rearSetback', 'leftSetback', 'rightSetback'].map(field => (
+                                    <div key={field}>
+                                        <label className="planner-helper">{field.replace('Setback', ' setback')} ({aiRequest.unit || unit})</label>
+                                        <input className="planner-input" type="number" min="0" step="any"
+                                            value={unitConfig[aiRequest.unit || unit].fromFt(aiRequest[field]).toFixed(2)}
+                                            onChange={(e) => setAiRequest(prev => ({ ...prev, [field]: unitConfig[prev.unit || unit].toFt(e.target.value) }))} />
+                                    </div>
+                                ))}
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                                 <div><label className="planner-helper">Floors</label><input className="planner-input" type="number" min="1" max="4" value={aiRequest.floors} onChange={(e) => setAiRequest(prev => ({ ...prev, floors: Number(e.target.value) }))} /></div>
@@ -1178,18 +1443,20 @@ export default function PlannerPage() {
                                 <div><label className="planner-helper">Style</label><input className="planner-input" value={aiRequest.style} onChange={(e) => setAiRequest(prev => ({ ...prev, style: e.target.value }))} /></div>
                                 <div><label className="planner-helper">Budget</label><input className="planner-input" type="number" value={aiRequest.budget} onChange={(e) => setAiRequest(prev => ({ ...prev, budget: Number(e.target.value) }))} /></div>
                             </div>
-                            <div><label className="planner-helper">Preferred room sizes</label><input className="planner-input" value={aiRequest.preferredRoomSizes} onChange={(e) => setAiRequest(prev => ({ ...prev, preferredRoomSizes: e.target.value }))} /></div>
-                            <div><label className="planner-helper">Special requirements</label><textarea className="planner-input" rows={4} value={aiRequest.specialRequirements} onChange={(e) => setAiRequest(prev => ({ ...prev, specialRequirements: e.target.value }))} /></div>
+                            <div><label className="planner-helper">Preferred room sizes</label><input className="planner-input" maxLength={400} value={aiRequest.preferredRoomSizes} onChange={(e) => setAiRequest(prev => ({ ...prev, preferredRoomSizes: e.target.value }))} /></div>
+                            <div><label className="planner-helper">Special requirements</label><textarea className="planner-input" rows={4} maxLength={550} value={aiRequest.specialRequirements} onChange={(e) => setAiRequest(prev => ({ ...prev, specialRequirements: e.target.value }))} /></div>
                             <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700 }}>
                                 <input type="checkbox" checked={aiRequest.vastu} onChange={(e) => setAiRequest(prev => ({ ...prev, vastu: e.target.checked }))} /> Vastu mode
                             </label>
-                            <button className="planner-toolbar-btn" style={{ background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleGenerateAI}>Generate AI Floor Plan</button>
+                            <button className="planner-toolbar-btn" style={{ background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleGenerateAI} disabled={isGeneratingPlan}>{isGeneratingPlan ? 'Generating with AI...' : 'Generate AI concept floor plan'}</button>
                             <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
-                                <p className="planner-helper" style={{ marginTop: 0 }}>What this AI does now:</p>
+                                <p className="planner-helper" style={{ marginTop: 0 }}>AI-generated concept plan:</p>
                                 <ul className="planner-helper" style={{ paddingLeft: 18, margin: 0 }}>
-                                    <li>Builds a structured 2D floor plan from your requirements.</li>
-                                    <li>Places rooms, doors, windows, staircase, parking and furniture.</li>
-                                    <li>Keeps the output editable on the canvas.</li>
+                                    <li>Uses Google Gemini to suggest room locations and sizes.</li>
+                                    <li>Checks requested room counts, plot setbacks, and overlap before displaying.</li>
+                                    <li>Keeps accepted room rectangles editable on the canvas.</li>
+                                    <li>Does not verify local codes, access, structure, utilities, permits, or construction feasibility. Professional review is required.</li>
+                                    <li>Plot and design details are sent to Google Gemini; do not enter sensitive information.</li>
                                 </ul>
                             </div>
                         </div>
@@ -1226,7 +1493,7 @@ export default function PlannerPage() {
                         <button className="planner-toolbar-btn" onClick={() => saveCurrentProject(false)}>Save</button>
                         <button className="planner-toolbar-btn" onClick={() => saveCurrentProject(true)}>Save As</button>
                         <button className="planner-toolbar-btn" onClick={handleSaveVersion}>Save Version</button>
-                        <button className="planner-toolbar-btn" onClick={() => setMode(mode === 'ai' ? 'manual' : 'ai')}>AI / Manual</button>
+                        <button className="planner-toolbar-btn" onClick={() => setMode(mode === 'ai' ? 'manual' : 'ai')}>Guided / Manual</button>
                         <button className="planner-toolbar-btn" onClick={() => setGridOn(v => !v)}>{gridOn ? 'Grid On' : 'Grid Off'}</button>
                         <button className="planner-toolbar-btn" onClick={() => setSnapOn(v => !v)}>{snapOn ? 'Snap On' : 'Snap Off'}</button>
                         <button className="planner-toolbar-btn" onClick={() => setMeasureOn(v => !v)}>{measureOn ? 'Measure On' : 'Measure Off'}</button>
@@ -1398,9 +1665,9 @@ export default function PlannerPage() {
                             </div>
                             <div><label className="planner-helper">Rear setback</label><input className="planner-input" type="number" value={unitConfig[unit].fromFt(project.plot.rearSetback).toFixed(2)} onChange={(e) => { const next = clone(project); next.plot.rearSetback = unitConfig[unit].toFt(e.target.value); setProject(next) }} /></div>
                             <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
-                                <div className="planner-helper">AI modify prompt</div>
+                                <div className="planner-helper">Quick adjustments (rule-based)</div>
                                 <textarea className="planner-input" rows={4} value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} placeholder="Add one more bedroom. Make the kitchen bigger. Add parking for 2 cars." />
-                                <button className="planner-toolbar-btn" style={{ width: '100%', marginTop: 10, background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleAiModify}>Ask AI to Modify</button>
+                                <button className="planner-toolbar-btn" style={{ width: '100%', marginTop: 10, background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleAiModify}>Apply layout adjustment</button>
                             </div>
                         </div>
                     )}
@@ -1428,7 +1695,7 @@ export default function PlannerPage() {
                     <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
                         <h4 style={{ margin: '0 0 10px', fontSize: 16 }}>Safe Construction Note</h4>
                         <p className="planner-helper" style={{ marginTop: 0 }}>
-                            AI-generated plans here are preliminary design concepts. Review them with a qualified architect or structural engineer before construction.
+                            Generated plans here are preliminary design concepts. Review them with a qualified architect or structural engineer before construction.
                         </p>
                     </div>
                 </aside>
