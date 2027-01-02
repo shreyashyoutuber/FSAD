@@ -1004,7 +1004,7 @@ function BlueprintOpenings({ rooms }) {
     )
 }
 
-export default function PlannerPage() {
+export default function PlannerPage({ embedded = false }) {
     const navigate = useNavigate()
     const { toasts, toast, removeToast } = useToast()
     const stageRef = useRef(null)
@@ -1553,7 +1553,7 @@ export default function PlannerPage() {
         const requestedUnit = aiRequest.unit || DEFAULT_UNIT
         const dimensionLabel = requestedUnit === 'ft' ? 'ft' : requestedUnit
         return (
-            <div className="planner-page" style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #fffaf3 0%, #ffffff 40%, #f8fafc 100%)', color: '#0f172a' }}>
+            <div className={`planner-page${embedded ? ' is-embedded' : ''}`} style={{ minHeight: embedded ? 0 : '100vh', background: embedded ? 'transparent' : 'linear-gradient(180deg, #fffaf3 0%, #ffffff 40%, #f8fafc 100%)', color: '#0f172a' }}>
                 <style>{`
                     .planner-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,0.85); }
                     .planner-panel { background: rgba(255,255,255,0.92); border: 1px solid rgba(226,232,240,0.95); border-radius: 22px; box-shadow: 0 18px 40px rgba(15,23,42,0.08); }
@@ -1568,9 +1568,9 @@ export default function PlannerPage() {
                         <h1>Home Layout Planner</h1>
                         <p>Describe your plot and list the spaces you want in your concept layout.</p>
                     </div>
-                    <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>
+                    {!embedded && <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>}
                 </header>
-                <main style={{ maxWidth: 900, margin: '32px auto', padding: 24 }}>
+                <main style={{ maxWidth: 900, margin: embedded ? '12px auto' : '32px auto', padding: embedded ? 0 : 24 }}>
                     <section className="planner-panel" style={{ padding: 24 }}>
                         <h2 style={{ marginTop: 0 }}>Tell us about your plot</h2>
                         <p className="planner-helper">
@@ -1647,7 +1647,7 @@ export default function PlannerPage() {
     }
 
     return (
-        <div className="planner-page" style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #fffaf3 0%, #ffffff 40%, #f8fafc 100%)', color: '#0f172a' }}>
+        <div className={`planner-page${embedded ? ' is-embedded' : ''}`} style={{ minHeight: embedded ? 0 : '100vh', background: embedded ? 'transparent' : 'linear-gradient(180deg, #fffaf3 0%, #ffffff 40%, #f8fafc 100%)', color: '#0f172a' }}>
             <style>{`
                 .planner-shell { display: grid; grid-template-columns: 320px 1fr 320px; gap: 18px; padding: 18px; }
                 .planner-panel { background: rgba(255,255,255,0.92); border: 1px solid rgba(226,232,240,0.95); border-radius: 22px; box-shadow: 0 18px 40px rgba(15,23,42,0.08); backdrop-filter: blur(16px); }
@@ -1663,6 +1663,7 @@ export default function PlannerPage() {
                 @media (max-width: 1200px) {
                     .planner-shell { grid-template-columns: 1fr; }
                 }
+                .planner-page.is-embedded .planner-shell { grid-template-columns: 1fr; padding: 0; gap: 12px; }
             `}</style>
 
             <Toast toasts={toasts} removeToast={removeToast} />
@@ -1680,7 +1681,7 @@ export default function PlannerPage() {
                         <option value="">Open saved project</option>
                         {projectList.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
-                    <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>
+                    {!embedded && <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>}
                 </div>
             </header>
 
@@ -2023,7 +2024,7 @@ export default function PlannerPage() {
                         <input className="planner-input" style={{ flex: 1, minWidth: 240 }} value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="Project name" />
                         <button className="planner-toolbar-btn" onClick={() => persistCurrentProject({ ...project, name: projectName, id: projectId || uid('project') })}>Quick Save</button>
                         <button className="planner-toolbar-btn" onClick={() => window.localStorage.removeItem(`${STORAGE_KEY}:${userEmail}`) || setProjectList([])}>Clear Saved</button>
-                        <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>
+                        {!embedded && <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>}
                     </div>
                 </div>
             </div>

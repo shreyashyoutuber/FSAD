@@ -6,6 +6,7 @@ import { Toast, useToast } from '../components/Toast'
 import { Line } from 'react-chartjs-2'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js'
 import { fetchUserEstimations, getCurrentUser, saveEstimation, updateProfile, deleteEstimation, updateSavedIdeas } from '../api'
+import PlannerPage from './PlannerPage'
 import RoomMakeoverPage from './RoomMakeoverPage'
 
 const Icons = {
@@ -1166,8 +1167,8 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
         { icon: <Icons.New />, label: 'New Estimate', key: 'new-estimator' },
         { icon: <Icons.Sparkles />, label: 'Recommendations', key: 'recommendations', badge: unreadChats },
         { icon: <Icons.Bookmark />, label: 'Saved Ideas', key: 'saved', badge: Array.isArray(savedIdeas) ? savedIdeas.length : 0 },
-        { icon: <Icons.Sparkles />, label: 'Room Makeover', key: 'room-makeover', route: '/room-makeover' },
-        { icon: <Icons.New />, label: 'AI Planner', key: 'planner', route: '/planner' },
+        { icon: <Icons.Sparkles />, label: 'Room Makeover', key: 'room-makeover' },
+        { icon: <Icons.New />, label: 'AI Planner', key: 'planner' },
         { icon: <Icons.Home />, label: 'Submit Property', key: 'submit' },
         { icon: <Icons.Gift />, label: 'Refer & Earn', key: 'referral' },
         { icon: <Icons.Users />, label: 'Contractor Directory', key: 'contractors' },
@@ -1193,7 +1194,7 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
                 <nav className="sidebar-nav" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', paddingBottom: '8px', scrollbarWidth: 'thin', scrollbarColor: 'rgba(230,126,34,0.3) transparent' }}>
                     {navLinks.map(l => (
                         <SidebarLink key={l.key} icon={l.icon} label={l.label} active={view === l.key} onClick={() => {
-                            if (l.route) {
+                            if (l.route && !['planner', 'room-makeover'].includes(l.key)) {
                                 navigate(l.route)
                                 return
                             }
@@ -1325,7 +1326,7 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
                                             <p style={{ color: 'var(--muted)', margin: '5px 0 0', lineHeight: 1.5 }}>Upload a room photo and preview coordinated colors, furniture, and decor.</p>
                                         </div>
                                     </div>
-                                    <button type="button" onClick={() => navigate('/room-makeover')} className="btn-submit button-press" style={{ whiteSpace: 'nowrap' }}>Try AI Room Makeover →</button>
+                                    <button type="button" onClick={() => setView('room-makeover')} className="btn-submit button-press" style={{ whiteSpace: 'nowrap' }}>Try AI Room Makeover →</button>
                                 </section>
 
                                 {/* Property Card */}
@@ -2276,7 +2277,7 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
 
                     {/* ---- AI FLOOR PLANNER VIEW ---- */}
                     {view === 'planner' && (
-                        <FloorPlanner />
+                        <PlannerPage embedded />
                     )}
 
                     {/* ---- AI ROOM MAKEOVER VIEW ---- */}
