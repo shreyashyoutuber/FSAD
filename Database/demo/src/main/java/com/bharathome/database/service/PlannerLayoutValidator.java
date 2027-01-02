@@ -16,7 +16,7 @@ public class PlannerLayoutValidator {
     private static final int MAX_ROOMS = 60;
     private static final Set<String> ALLOWED_KINDS = Set.of(
             "living", "kitchen", "dining", "bedroom", "masterBedroom", "bathroom",
-            "pooja", "study", "staircase", "parking", "balcony", "utility", "store", "garden");
+            "pooja", "study", "staircase", "parking", "balcony", "utility", "store", "garden", "custom");
 
     public List<String> validate(PlannerGenerationRequest request, PlannerLayoutResponse layout) {
         List<String> errors = new ArrayList<>();
@@ -28,12 +28,11 @@ public class PlannerLayoutValidator {
         }
 
         Map<String, Integer> expected = new HashMap<>();
+        Map<String, String> requestedNames = new HashMap<>();
         for (PlannerGenerationRequest.RoomRequirement room : request.rooms()) {
-            if (room.kind() == null || !ALLOWED_KINDS.contains(room.kind())) {
-                errors.add("Unsupported requested room type: " + room.kind());
-                continue;
-            }
-            expected.merge(room.kind(), room.count(), Integer::sum);
+            String key = normalizeName(room.name());
+            expected.merge(key, room.count(), Integer::sum);
+            requestedNames.putIfAbsent(key, room.name().trim());
         }
 
         Map<String, Integer> actual = new HashMap<>();
@@ -47,10 +46,15 @@ public class PlannerLayoutValidator {
                 errors.add("Room " + (i + 1) + " has an unsupported type.");
                 continue;
             }
-            actual.merge(room.kind(), 1, Integer::sum);
             String roomName = room.name() == null || room.name().isBlank() ? "Room " + (i + 1) : room.name();
             if (room.name() == null || room.name().isBlank() || room.name().length() > 60) {
                 errors.add("Room " + (i + 1) + " must have a name between 1 and 60 characters.");
+            } else {
+                String nameKey = normalizeName(room.name());
+                actual.merge(nameKey, 1, Integer::sum);
+                if (!expected.containsKey(nameKey)) {
+                    errors.add("The model added an unrequested space: " + room.name() + ".");
+                }
             }
             if (room.floor() < 1 || room.floor() > request.floors()) {
                 errors.add(roomName + " is assigned to a floor outside the requested range.");
@@ -90,15 +94,14 @@ public class PlannerLayoutValidator {
         for (Map.Entry<String, Integer> requirement : expected.entrySet()) {
             int count = actual.getOrDefault(requirement.getKey(), 0);
             if (count != requirement.getValue()) {
-                errors.add("Expected " + requirement.getValue() + " " + requirement.getKey()
-                        + " room(s), but the model returned " + count + ".");
-            }
-        }
-        for (String kind : actual.keySet()) {
-            if (!expected.containsKey(kind)) {
-                errors.add("The model added an unrequested room type: " + kind + ".");
+                errors.add("Expected " + requirement.getValue() + " " + requestedNames.get(requirement.getKey())
+                        + " space(s), but the model returned " + count + ".");
             }
         }
         return errors;
+    }
+
+    private String normalizeName(String name) {
+        return name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }

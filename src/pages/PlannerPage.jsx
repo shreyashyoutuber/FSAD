@@ -11,7 +11,7 @@ const CANVAS_W = 1180
 const CANVAS_H = 760
 const TOOLBAR_TOOLS = ['select', 'room', 'wall', 'door', 'window', 'staircase', 'furniture', 'dimension', 'text', 'parking', 'column', 'beam', 'plot', 'road', 'garden']
 const FLOOR_LEVELS = ['Ground Floor', 'First Floor', 'Second Floor', 'Terrace']
-const PLANNER_ROOM_KINDS = ['living', 'kitchen', 'dining', 'bedroom', 'bathroom', 'pooja', 'study', 'staircase', 'parking', 'balcony', 'utility', 'store', 'garden']
+const MAX_REQUESTED_SPACES = 20
 
 const DEFAULT_REQUIREMENTS = {
     projectName: 'My 30×50 Home',
@@ -47,6 +47,57 @@ const DEFAULT_REQUIREMENTS = {
     leftSetback: 3,
     rightSetback: 3,
     scale: '1:100',
+}
+
+const createEmptyPlannerRequirements = () => ({
+    projectName: '',
+    plotWidth: '',
+    plotLength: '',
+    floors: '',
+    rooms: [],
+    roadDirection: '',
+    northDirection: '',
+    entranceDirection: '',
+    vastu: false,
+    style: '',
+    specialRequirements: '',
+    unit: DEFAULT_UNIT,
+    frontSetback: '',
+    rearSetback: '',
+    leftSetback: '',
+    rightSetback: '',
+})
+
+const requirementsFromProject = (project, unit) => {
+    const savedRequirements = project.meta?.requirements || {}
+    const rooms = Array.isArray(savedRequirements.rooms)
+        ? savedRequirements.rooms.map(room => ({ name: room.name || '', count: room.count || 1 }))
+        : project.floors.flatMap(floor => floor.elements)
+            .filter(element => element.kind === 'room')
+            .map(element => ({ name: element.name || '', count: 1 }))
+
+    return {
+        ...createEmptyPlannerRequirements(),
+        ...savedRequirements,
+        projectName: project.name || '',
+        plotWidth: project.plot?.width != null
+            ? unitConfig[unit].fromFt(project.plot.width)
+            : savedRequirements.plotWidth ?? '',
+        plotLength: project.plot?.length != null
+            ? unitConfig[unit].fromFt(project.plot.length)
+            : savedRequirements.plotLength ?? '',
+        floors: project.floors.length || savedRequirements.floors || '',
+        rooms,
+        roadDirection: project.plot?.roadDirection || '',
+        entranceDirection: project.plot?.entranceDirection || '',
+        style: project.plot?.style || '',
+        vastu: Boolean(project.plot?.vastu),
+        frontSetback: project.plot?.frontSetback ?? '',
+        rearSetback: project.plot?.rearSetback ?? '',
+        leftSetback: project.plot?.leftSetback ?? '',
+        rightSetback: project.plot?.rightSetback ?? '',
+        unit,
+    }
 }
 
 const ROOM_PRESETS = {
@@ -540,10 +591,13 @@ function generateProjectFromAiLayout(requirements, layout) {
 }
 
 function toPlannerApiRequest(requirements) {
-    const specialRequirements = [
-        requirements.specialRequirements,
-        requirements.preferredRoomSizes ? `Preferred room sizes: ${requirements.preferredRoomSizes}` : '',
-    ].filter(Boolean).join('\n')
+    const roomsByName = new Map()
+    requirements.rooms.forEach(room => {
+        const name = room.name.trim()
+        const key = name.toLocaleLowerCase()
+        const previous = roomsByName.get(key)
+        roomsByName.set(key, { name: previous?.name || name, count: Number(previous?.count || 0) + Number(room.count) })
+    })
     return {
         plotWidthFt: Number(requirements.plotWidth),
         plotLengthFt: Number(requirements.plotLength),
@@ -552,9 +606,9 @@ function toPlannerApiRequest(requirements) {
         leftSetbackFt: Number(requirements.leftSetback),
         rightSetbackFt: Number(requirements.rightSetback),
         floors: Number(requirements.floors),
-        rooms: PLANNER_ROOM_KINDS.map(kind => ({ kind, count: Number(requirements[kind] || 0) })),
+        rooms: Array.from(roomsByName.values()),
         style: requirements.style,
-        specialRequirements,
+        specialRequirements: requirements.specialRequirements,
         roadDirection: requirements.roadDirection,
         entranceDirection: requirements.entranceDirection,
         vastu: Boolean(requirements.vastu),
@@ -775,6 +829,72 @@ function PlannerObject({ element, isSelected, onSelect, onDragEnd, onTransformEn
     )
 }
 
+function PlannerRoomRequirements({ rooms, onChange }) {
+    const updateRoom = (index, patch) => {
+        onChange(rooms.map((room, roomIndex) => roomIndex === index ? { ...room, ...patch } : room))
+    }
+
+    return (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }} aria-labelledby="planner-spaces-heading">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div>
+                    <h3 id="planner-spaces-heading" style={{ fontSize: 15, margin: 0 }}>Spaces you need</h3>
+                    <p className="planner-helper" style={{ margin: '3px 0 0' }}>Name every space yourself; nothing is preselected.</p>
+                </div>
+                <button
+                    type="button"
+                    className="planner-toolbar-btn"
+                    disabled={rooms.length >= MAX_REQUESTED_SPACES}
+                    onClick={() => onChange([...rooms, { name: '', count: 1 }])}
+                >
+                    + Add space
+                </button>
+            </div>
+            {rooms.length === 0 && (
+                <div className="planner-helper" style={{ padding: 14, border: '1px dashed #cbd5e1', borderRadius: 12 }}>
+                    Add the rooms or other spaces you want in your plan.
+                </div>
+            )}
+            {rooms.map((room, index) => (
+                <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 90px auto', gap: 8, alignItems: 'end' }}>
+                    <div>
+                        <label className="planner-helper" htmlFor={`planner-space-${index}`}>Space name</label>
+                        <input
+                            id={`planner-space-${index}`}
+                            className="planner-input"
+                            maxLength={60}
+                            value={room.name}
+                            onChange={event => updateRoom(index, { name: event.target.value })}
+                            placeholder="Enter a space"
+                        />
+                    </div>
+                    <div>
+                        <label className="planner-helper" htmlFor={`planner-space-count-${index}`}>Quantity</label>
+                        <input
+                            id={`planner-space-count-${index}`}
+                            className="planner-input"
+                            type="number"
+                            min="1"
+                            max="12"
+                            step="1"
+                            value={room.count}
+                            onChange={event => updateRoom(index, { count: event.target.value })}
+                        />
+                    </div>
+                    <button
+                        type="button"
+                        className="planner-toolbar-btn"
+                        aria-label={`Remove space ${index + 1}`}
+                        onClick={() => onChange(rooms.filter((_, roomIndex) => roomIndex !== index))}
+                    >
+                        Remove
+                    </button>
+                </div>
+            ))}
+        </section>
+    )
+}
+
 function blueprintOpenings(rooms) {
     const doors = []
     const sharedEdge = (room, side, other) => {
@@ -906,12 +1026,12 @@ export default function PlannerPage() {
     const [selectedFloorId, setSelectedFloorId] = useState(null)
     const [drawing, setDrawing] = useState(null)
     const [aiPrompt, setAiPrompt] = useState('')
-    const [projectName, setProjectName] = useState('My 30×50 Home')
+    const [projectName, setProjectName] = useState('')
     const [projectList, setProjectList] = useState([])
     const [projectId, setProjectId] = useState(null)
     const [history, setHistory] = useState([])
     const [future, setFuture] = useState([])
-    const [aiRequest, setAiRequest] = useState({ ...DEFAULT_REQUIREMENTS, plotWidth: '', plotLength: '' })
+    const [aiRequest, setAiRequest] = useState(createEmptyPlannerRequirements)
     const [project, setProject] = useState(() => generatePlanFromRequirements(DEFAULT_REQUIREMENTS))
     const [hasGeneratedPlan, setHasGeneratedPlan] = useState(false)
     const [isGeneratingPlan, setIsGeneratingPlan] = useState(false)
@@ -947,13 +1067,7 @@ export default function PlannerPage() {
             setProject(current)
             setProjectId(current.id)
             setProjectName(current.name)
-            setAiRequest({
-                ...DEFAULT_REQUIREMENTS,
-                ...current.meta?.requirements,
-                plotWidth: unitConfig[savedUnit].fromFt(current.plot?.width ?? DEFAULT_REQUIREMENTS.plotWidth),
-                plotLength: unitConfig[savedUnit].fromFt(current.plot?.length ?? DEFAULT_REQUIREMENTS.plotLength),
-                unit: savedUnit,
-            })
+            setAiRequest(requirementsFromProject(current, savedUnit))
             setUnit(savedUnit)
             setSelectedFloorId(current.floors[0]?.id || null)
             setHasGeneratedPlan(true)
@@ -1034,13 +1148,7 @@ export default function PlannerPage() {
         setProjectId(found.id)
         setProjectName(found.name)
         const savedUnit = found.plot?.unit || DEFAULT_UNIT
-        setAiRequest({
-            ...DEFAULT_REQUIREMENTS,
-            ...found.meta?.requirements,
-            plotWidth: unitConfig[savedUnit].fromFt(found.plot?.width ?? DEFAULT_REQUIREMENTS.plotWidth),
-            plotLength: unitConfig[savedUnit].fromFt(found.plot?.length ?? DEFAULT_REQUIREMENTS.plotLength),
-            unit: savedUnit,
-        })
+        setAiRequest(requirementsFromProject(found, savedUnit))
         setUnit(savedUnit)
         setHasGeneratedPlan(true)
         setSelectedFloorId(found.floors[0]?.id || null)
@@ -1109,31 +1217,34 @@ export default function PlannerPage() {
             toast.error('Check the plot dimensions and non-negative setbacks; they must leave a buildable area.')
             return
         }
+        const requestedSpaces = Array.isArray(aiRequest.rooms) ? aiRequest.rooms : []
+        if (!Number.isInteger(Number(aiRequest.floors)) || Number(aiRequest.floors) < 1 || Number(aiRequest.floors) > 4) {
+            toast.error('Choose how many floors you need (1 to 4).')
+            return
+        }
+        if (requestedSpaces.length < 1 || requestedSpaces.length > MAX_REQUESTED_SPACES
+            || requestedSpaces.some(room => !room.name?.trim() || room.name.trim().length > 60
+                || !Number.isInteger(Number(room.count)) || Number(room.count) < 1 || Number(room.count) > 12)) {
+            toast.error('Add 1 to 20 named spaces, each with a whole-number quantity from 1 to 12.')
+            return
+        }
+        const totalRooms = requestedSpaces.reduce((total, room) => total + Number(room.count), 0)
+        if (totalRooms > 60) {
+            toast.error('The total quantity of all requested spaces must be 60 or less.')
+            return
+        }
         const requirements = {
-            ...DEFAULT_REQUIREMENTS,
+            ...createEmptyPlannerRequirements(),
             ...aiRequest,
             plotWidth: plotWidthFt,
             plotLength: plotLengthFt,
             unit: selectedUnit,
+            floors: Number(aiRequest.floors),
+            rooms: requestedSpaces.map(room => ({ name: room.name.trim(), count: Number(room.count) })),
             ...setbacks,
         }
-        const roomKinds = PLANNER_ROOM_KINDS
-        const rooms = roomKinds.map(kind => ({
-            kind,
-            count: Number(requirements[kind] || 0),
-        }))
-        if (rooms.some(room => !Number.isInteger(room.count) || room.count < 0 || room.count > 12)
-            || !Number.isInteger(Number(requirements.floors)) || requirements.floors < 1 || requirements.floors > 4) {
-            toast.error('Room counts must be whole numbers from 0 to 12 and floors must be from 1 to 4.')
-            return
-        }
-        const totalRooms = rooms.reduce((total, room) => total + room.count, 0)
-        if (totalRooms < 1 || totalRooms > 60) {
-            toast.error('Choose between 1 and 60 rooms for your concept plan.')
-            return
-        }
-        if (toPlannerApiRequest(requirements).specialRequirements.length > 1000) {
-            toast.error('Keep special requirements and preferred room sizes under 1,000 characters.')
+        if ((requirements.specialRequirements || '').length > 1000) {
+            toast.error('Keep special requirements under 1,000 characters.')
             return
         }
 
@@ -1141,7 +1252,7 @@ export default function PlannerPage() {
         try {
             const layout = await generatePlannerLayout(toPlannerApiRequest(requirements))
             const next = generateProjectFromAiLayout(requirements, layout)
-            next.name = aiRequest.projectName || projectName
+            next.name = aiRequest.projectName.trim() || 'Untitled Project'
             next.id = projectId || uid('project')
             next.activeFloorId = next.floors[0]?.id || null
             setProject(next)
@@ -1163,14 +1274,17 @@ export default function PlannerPage() {
     }
 
     const handleGenerateExterior = async () => {
-        const requirements = project.meta?.requirements || DEFAULT_REQUIREMENTS
-        const roomCounts = Object.fromEntries(PLANNER_ROOM_KINDS.map(kind => [
-            kind,
-            project.floors.flatMap(floor => floor.elements)
-                .filter(element => element.kind === 'room' && element.metadata?.roomType === kind).length,
-        ]))
+        const requirements = requirementsFromProject(project, project.plot.unit || unit)
+        const roomsByName = new Map()
+        project.floors.flatMap(floor => floor.elements)
+            .filter(element => element.kind === 'room')
+            .forEach(element => {
+                const name = (element.name || 'Room').trim()
+                const key = name.toLocaleLowerCase()
+                const existing = roomsByName.get(key)
+                roomsByName.set(key, { name: existing?.name || name, count: (existing?.count || 0) + 1 })
+            })
         const exteriorRequirements = {
-            ...DEFAULT_REQUIREMENTS,
             ...requirements,
             plotWidth: project.plot.width,
             plotLength: project.plot.length,
@@ -1179,7 +1293,7 @@ export default function PlannerPage() {
             leftSetback: project.plot.leftSetback,
             rightSetback: project.plot.rightSetback,
             floors: project.floors.length,
-            ...roomCounts,
+            rooms: Array.from(roomsByName.values()),
         }
         setIsGeneratingExterior(true)
         try {
@@ -1452,7 +1566,7 @@ export default function PlannerPage() {
                 <header className="planner-header">
                     <div>
                         <h1>Home Layout Planner</h1>
-                        <p>Start with your plot dimensions to create a measured concept layout.</p>
+                        <p>Describe your plot and list the spaces you want in your concept layout.</p>
                     </div>
                     <button className="planner-toolbar-btn" onClick={() => navigate('/user-dashboard')}>Back to Dashboard</button>
                 </header>
@@ -1460,12 +1574,12 @@ export default function PlannerPage() {
                     <section className="planner-panel" style={{ padding: 24 }}>
                         <h2 style={{ marginTop: 0 }}>Tell us about your plot</h2>
                         <p className="planner-helper">
-                            Gemini creates a preliminary room layout, then the app checks room counts, plot setbacks, and room overlap. This is not a permit-ready, code-compliant, or structurally verified plan. Only the plot and design requirements you enter are sent to Google; do not include personal or sensitive information.
+                            Describe your plot and add only the spaces you want. Nothing is preselected. Gemini suggests a preliminary layout, which is checked for requested spaces, plot setbacks, and overlap. It is not a permit-ready, code-compliant, or structurally verified plan. Only the details you enter are sent to Google; do not include personal or sensitive information.
                         </p>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, marginTop: 20 }}>
                             <div>
                                 <label className="planner-helper">Project name</label>
-                                <input className="planner-input" value={aiRequest.projectName} onChange={(e) => setAiRequest(prev => ({ ...prev, projectName: e.target.value }))} />
+                                <input className="planner-input" value={aiRequest.projectName} placeholder="Optional" onChange={(e) => setAiRequest(prev => ({ ...prev, projectName: e.target.value }))} />
                             </div>
                             <div>
                                 <label className="planner-helper">Measurement unit</label>
@@ -1478,44 +1592,52 @@ export default function PlannerPage() {
                             </div>
                             <div>
                                 <label className="planner-helper">Plot width ({dimensionLabel}) *</label>
-                                <input className="planner-input" type="number" min="0.1" step="any" required value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: e.target.value }))} placeholder={`e.g. ${requestedUnit === 'ft' ? '30' : requestedUnit === 'm' ? '9' : '900'}`} />
+                                <input className="planner-input" type="number" min="0.1" step="any" required value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: e.target.value }))} />
                             </div>
                             <div>
                                 <label className="planner-helper">Plot length ({dimensionLabel}) *</label>
-                                <input className="planner-input" type="number" min="0.1" step="any" required value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: e.target.value }))} placeholder={`e.g. ${requestedUnit === 'ft' ? '50' : requestedUnit === 'm' ? '15' : '1500'}`} />
+                                <input className="planner-input" type="number" min="0.1" step="any" required value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: e.target.value }))} />
                             </div>
                             {['frontSetback', 'rearSetback', 'leftSetback', 'rightSetback'].map(field => (
                                 <div key={field}>
                                     <label className="planner-helper">{field.replace('Setback', ' setback')} ({dimensionLabel})</label>
                                     <input className="planner-input" type="number" min="0" step="any"
-                                        value={unitConfig[requestedUnit].fromFt(aiRequest[field]).toFixed(2)}
-                                        onChange={(e) => setAiRequest(prev => ({ ...prev, [field]: unitConfig[requestedUnit].toFt(e.target.value) }))} />
+                                        value={aiRequest[field] === '' ? '' : unitConfig[requestedUnit].fromFt(aiRequest[field]).toFixed(2)}
+                                        onChange={(e) => setAiRequest(prev => ({ ...prev, [field]: e.target.value === '' ? '' : unitConfig[requestedUnit].toFt(e.target.value) }))} />
                                 </div>
                             ))}
                             <div>
-                                <label className="planner-helper">Floors</label>
-                                <input className="planner-input" type="number" min="1" max="4" value={aiRequest.floors} onChange={(e) => setAiRequest(prev => ({ ...prev, floors: Number(e.target.value) }))} />
+                                <label className="planner-helper">Number of floors</label>
+                                <input className="planner-input" type="number" min="1" max="4" step="1" value={aiRequest.floors} onChange={(e) => setAiRequest(prev => ({ ...prev, floors: e.target.value }))} />
                             </div>
-                            <div>
-                                <label className="planner-helper">Bedrooms</label>
-                                <input className="planner-input" type="number" min="1" max="12" value={aiRequest.bedrooms} onChange={(e) => setAiRequest(prev => ({ ...prev, bedrooms: Number(e.target.value) }))} />
-                            </div>
-                            <div>
-                                <label className="planner-helper">Bathrooms</label>
-                                <input className="planner-input" type="number" min="1" max="12" value={aiRequest.bathrooms} onChange={(e) => setAiRequest(prev => ({ ...prev, bathrooms: Number(e.target.value) }))} />
+                            <div style={{ gridColumn: '1 / -1' }}>
+                                <PlannerRoomRequirements rooms={aiRequest.rooms} onChange={rooms => setAiRequest(prev => ({ ...prev, rooms }))} />
                             </div>
                             <div>
                                 <label className="planner-helper">Road side</label>
                                 <select className="planner-input" value={aiRequest.roadDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, roadDirection: e.target.value }))}>
+                                    <option value="">Not specified</option>
                                     <option>North</option><option>South</option><option>East</option><option>West</option>
                                 </select>
                             </div>
                             <div>
                                 <label className="planner-helper">Entrance direction</label>
                                 <select className="planner-input" value={aiRequest.entranceDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, entranceDirection: e.target.value }))}>
+                                    <option value="">Not specified</option>
                                     <option>East</option><option>West</option><option>North</option><option>South</option>
                                 </select>
                             </div>
+                            <div>
+                                <label className="planner-helper">Style (optional)</label>
+                                <input className="planner-input" value={aiRequest.style} onChange={(e) => setAiRequest(prev => ({ ...prev, style: e.target.value }))} />
+                            </div>
+                            <div>
+                                <label className="planner-helper">Other requirements (optional)</label>
+                                <textarea className="planner-input" rows={3} maxLength={1000} value={aiRequest.specialRequirements} onChange={(e) => setAiRequest(prev => ({ ...prev, specialRequirements: e.target.value }))} />
+                            </div>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700 }}>
+                                <input type="checkbox" checked={aiRequest.vastu} onChange={(e) => setAiRequest(prev => ({ ...prev, vastu: e.target.checked }))} /> Consider Vastu preferences
+                            </label>
                         </div>
                         <button className="planner-toolbar-btn" style={{ marginTop: 20, background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleGenerateAI} disabled={isGeneratingPlan}>{isGeneratingPlan ? 'Generating with AI...' : 'Generate AI concept floor plan'}</button>
                     </section>
@@ -1573,7 +1695,7 @@ export default function PlannerPage() {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                             <div>
                                 <label className="planner-helper">Project name</label>
-                                <input className="planner-input" value={aiRequest.projectName} onChange={(e) => setAiRequest(prev => ({ ...prev, projectName: e.target.value }))} />
+                                <input className="planner-input" value={aiRequest.projectName} placeholder="Optional" onChange={(e) => setAiRequest(prev => ({ ...prev, projectName: e.target.value }))} />
                             </div>
                             <div>
                                 <label className="planner-helper">Measurement unit</label>
@@ -1582,50 +1704,52 @@ export default function PlannerPage() {
                                 </select>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Plot width ({aiRequest.unit || unit})</label><input className="planner-input" type="number" value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: e.target.value }))} /></div>
-                                <div><label className="planner-helper">Plot length ({aiRequest.unit || unit})</label><input className="planner-input" type="number" value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: e.target.value }))} /></div>
+                                <div><label className="planner-helper">Plot width ({aiRequest.unit || unit})</label><input className="planner-input" type="number" min="0.1" step="any" value={aiRequest.plotWidth} onChange={(e) => setAiRequest(prev => ({ ...prev, plotWidth: e.target.value }))} /></div>
+                                <div><label className="planner-helper">Plot length ({aiRequest.unit || unit})</label><input className="planner-input" type="number" min="0.1" step="any" value={aiRequest.plotLength} onChange={(e) => setAiRequest(prev => ({ ...prev, plotLength: e.target.value }))} /></div>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                                 {['frontSetback', 'rearSetback', 'leftSetback', 'rightSetback'].map(field => (
                                     <div key={field}>
                                         <label className="planner-helper">{field.replace('Setback', ' setback')} ({aiRequest.unit || unit})</label>
                                         <input className="planner-input" type="number" min="0" step="any"
-                                            value={unitConfig[aiRequest.unit || unit].fromFt(aiRequest[field]).toFixed(2)}
-                                            onChange={(e) => setAiRequest(prev => ({ ...prev, [field]: unitConfig[prev.unit || unit].toFt(e.target.value) }))} />
+                                            value={aiRequest[field] === '' ? '' : unitConfig[aiRequest.unit || unit].fromFt(aiRequest[field]).toFixed(2)}
+                                            onChange={(e) => setAiRequest(prev => ({ ...prev, [field]: e.target.value === '' ? '' : unitConfig[prev.unit || unit].toFt(e.target.value) }))} />
                                     </div>
                                 ))}
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Floors</label><input className="planner-input" type="number" min="1" max="4" value={aiRequest.floors} onChange={(e) => setAiRequest(prev => ({ ...prev, floors: Number(e.target.value) }))} /></div>
-                                <div><label className="planner-helper">Bedrooms</label><input className="planner-input" type="number" min="1" value={aiRequest.bedrooms} onChange={(e) => setAiRequest(prev => ({ ...prev, bedrooms: Number(e.target.value) }))} /></div>
+                            <div>
+                                <label className="planner-helper">Number of floors</label>
+                                <input className="planner-input" type="number" min="1" max="4" step="1" value={aiRequest.floors} onChange={(e) => setAiRequest(prev => ({ ...prev, floors: e.target.value }))} />
                             </div>
+                            <PlannerRoomRequirements rooms={aiRequest.rooms} onChange={rooms => setAiRequest(prev => ({ ...prev, rooms }))} />
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Bathrooms</label><input className="planner-input" type="number" min="1" value={aiRequest.bathrooms} onChange={(e) => setAiRequest(prev => ({ ...prev, bathrooms: Number(e.target.value) }))} /></div>
-                                <div><label className="planner-helper">Kitchen</label><input className="planner-input" type="number" min="1" value={aiRequest.kitchen} onChange={(e) => setAiRequest(prev => ({ ...prev, kitchen: Number(e.target.value) }))} /></div>
+                                <div>
+                                    <label className="planner-helper">Road side (optional)</label>
+                                    <select className="planner-input" value={aiRequest.roadDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, roadDirection: e.target.value }))}>
+                                        <option value="">Not specified</option><option>North</option><option>South</option><option>East</option><option>West</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="planner-helper">Entrance direction (optional)</label>
+                                    <select className="planner-input" value={aiRequest.entranceDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, entranceDirection: e.target.value }))}>
+                                        <option value="">Not specified</option><option>North</option><option>South</option><option>East</option><option>West</option>
+                                    </select>
+                                </div>
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Living</label><input className="planner-input" type="number" min="1" value={aiRequest.living} onChange={(e) => setAiRequest(prev => ({ ...prev, living: Number(e.target.value) }))} /></div>
-                                <div><label className="planner-helper">Dining</label><input className="planner-input" type="number" min="0" value={aiRequest.dining} onChange={(e) => setAiRequest(prev => ({ ...prev, dining: Number(e.target.value) }))} /></div>
+                            <div>
+                                <label className="planner-helper">Style (optional)</label>
+                                <input className="planner-input" value={aiRequest.style} onChange={(e) => setAiRequest(prev => ({ ...prev, style: e.target.value }))} />
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Road direction</label><select className="planner-input" value={aiRequest.roadDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, roadDirection: e.target.value }))}><option>North</option><option>South</option><option>East</option><option>West</option></select></div>
-                                <div><label className="planner-helper">Entrance direction</label><select className="planner-input" value={aiRequest.entranceDirection} onChange={(e) => setAiRequest(prev => ({ ...prev, entranceDirection: e.target.value }))}><option>East</option><option>West</option><option>North</option><option>South</option></select></div>
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                <div><label className="planner-helper">Style</label><input className="planner-input" value={aiRequest.style} onChange={(e) => setAiRequest(prev => ({ ...prev, style: e.target.value }))} /></div>
-                                <div><label className="planner-helper">Budget</label><input className="planner-input" type="number" value={aiRequest.budget} onChange={(e) => setAiRequest(prev => ({ ...prev, budget: Number(e.target.value) }))} /></div>
-                            </div>
-                            <div><label className="planner-helper">Preferred room sizes</label><input className="planner-input" maxLength={400} value={aiRequest.preferredRoomSizes} onChange={(e) => setAiRequest(prev => ({ ...prev, preferredRoomSizes: e.target.value }))} /></div>
-                            <div><label className="planner-helper">Special requirements</label><textarea className="planner-input" rows={4} maxLength={550} value={aiRequest.specialRequirements} onChange={(e) => setAiRequest(prev => ({ ...prev, specialRequirements: e.target.value }))} /></div>
+                            <div><label className="planner-helper">Other requirements (optional)</label><textarea className="planner-input" rows={4} maxLength={1000} value={aiRequest.specialRequirements} onChange={(e) => setAiRequest(prev => ({ ...prev, specialRequirements: e.target.value }))} /></div>
                             <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700 }}>
-                                <input type="checkbox" checked={aiRequest.vastu} onChange={(e) => setAiRequest(prev => ({ ...prev, vastu: e.target.checked }))} /> Vastu mode
+                                <input type="checkbox" checked={aiRequest.vastu} onChange={(e) => setAiRequest(prev => ({ ...prev, vastu: e.target.checked }))} /> Consider Vastu preferences
                             </label>
                             <button className="planner-toolbar-btn" style={{ background: '#ea580c', color: 'white', borderColor: '#ea580c' }} onClick={handleGenerateAI} disabled={isGeneratingPlan}>{isGeneratingPlan ? 'Generating with AI...' : 'Generate AI concept floor plan'}</button>
                             <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
                                 <p className="planner-helper" style={{ marginTop: 0 }}>AI-generated concept plan:</p>
                                 <ul className="planner-helper" style={{ paddingLeft: 18, margin: 0 }}>
-                                    <li>Uses Google Gemini to suggest room locations and sizes.</li>
-                                    <li>Checks requested room counts, plot setbacks, and overlap before displaying.</li>
+                                    <li>Gemini plans the spaces you name and the quantities you request.</li>
+                                    <li>Checks requested spaces, plot setbacks, and overlap before displaying.</li>
                                     <li>Switch to Blueprint view for a monochrome, dimension-labelled 2D concept drawing.</li>
                                     <li>Blueprint door and window marks are schematic; circulation and opening locations are not professionally checked.</li>
                                     <li>Generate an optional exterior image separately; it is illustrative, not an exact 3D model of the plan.</li>

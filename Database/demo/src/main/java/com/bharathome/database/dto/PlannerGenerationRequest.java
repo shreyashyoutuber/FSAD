@@ -28,7 +28,7 @@ public record PlannerGenerationRequest(
         boolean vastu) {
 
     public record RoomRequirement(
-            @NotBlank @Size(max = 30) String kind,
-            @Min(0) @Max(12) int count) {
+            @NotBlank @Size(max = 60) String name,
+            @Min(1) @Max(12) int count) {
     }
 }

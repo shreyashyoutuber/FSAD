@@ -1109,7 +1109,54 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
         }, 0)
     }
 
-    if (!userData) return <div style={{ padding: '40px', textAlign: 'center' }}>Loading...</div>
+    if (!userData) return (
+        <div className="dashboard-loading" role="status" aria-live="polite" aria-busy="true">
+            <style>{`
+                @keyframes dashboard-load-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+                @keyframes dashboard-load-draw { to { stroke-dashoffset: 0; } }
+                @keyframes dashboard-load-glow { 50% { opacity: .38; transform: scale(1.08); } }
+                @keyframes dashboard-load-sheen { to { transform: translateX(110%); } }
+                @keyframes dashboard-load-dot { 0%, 60%, 100% { opacity: .28; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+                .dashboard-loading { min-height: 100vh; display: grid; place-items: center; overflow: hidden; position: relative; padding: 28px; color: #172033; background: radial-gradient(ellipse at 50% 0%, #fff5e9 0%, #fffaf4 34%, #f7f8fb 78%); font-family: 'Plus Jakarta Sans', sans-serif; }
+                .dashboard-loading::before, .dashboard-loading::after { content: ''; position: absolute; width: 260px; height: 260px; border-radius: 50%; filter: blur(3px); pointer-events: none; animation: dashboard-load-glow 5s ease-in-out infinite; }
+                .dashboard-loading::before { top: -130px; right: -70px; background: radial-gradient(circle, rgba(230,126,34,.2), transparent 70%); }
+                .dashboard-loading::after { bottom: -160px; left: -70px; background: radial-gradient(circle, rgba(99,102,241,.14), transparent 70%); animation-delay: 1.2s; }
+                .dashboard-loading-card { width: min(100%, 480px); position: relative; z-index: 1; padding: 38px; border: 1px solid rgba(255,255,255,.9); border-radius: 28px; background: rgba(255,255,255,.82); box-shadow: 0 24px 70px rgba(31,41,55,.1), 0 2px 8px rgba(31,41,55,.04); backdrop-filter: blur(16px); text-align: center; animation: dashboard-load-rise .55s cubic-bezier(.2,.75,.25,1) both; }
+                .dashboard-load-mark { width: 90px; height: 90px; margin: 0 auto 22px; display: grid; place-items: center; position: relative; border-radius: 26px; background: linear-gradient(145deg,#fff7ed,#ffedd5); color: #e67e22; }
+                .dashboard-load-mark::before { content: ''; position: absolute; inset: -7px; border: 1px solid rgba(230,126,34,.22); border-radius: 31px; }
+                .dashboard-load-house { width: 52px; height: 52px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+                .dashboard-load-house path { stroke-dasharray: 150; stroke-dashoffset: 150; animation: dashboard-load-draw 1.5s ease-in-out .2s forwards; }
+                .dashboard-loading h1 { margin: 0; font-size: 23px; line-height: 1.3; font-weight: 800; letter-spacing: -.035em; }
+                .dashboard-loading p { margin: 9px 0 25px; color: #667085; font-size: 14px; }
+                .dashboard-load-progress { height: 7px; position: relative; overflow: hidden; border-radius: 99px; background: #f1f2f5; }
+                .dashboard-load-progress span { width: 38%; height: 100%; display: block; border-radius: inherit; position: relative; overflow: hidden; background: linear-gradient(90deg,#e67e22,#f6ad55); }
+                .dashboard-load-progress span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent); animation: dashboard-load-sheen 1.1s ease-in-out infinite; }
+                .dashboard-load-caption { margin-top: 14px; color: #98a2b3; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+                .dashboard-load-dots { display: inline-flex; gap: 5px; margin-left: 7px; vertical-align: middle; }
+                .dashboard-load-dots i { width: 4px; height: 4px; border-radius: 50%; background: #e67e22; animation: dashboard-load-dot 1.2s ease-in-out infinite; }
+                .dashboard-load-dots i:nth-child(2) { animation-delay: .15s; }
+                .dashboard-load-dots i:nth-child(3) { animation-delay: .3s; }
+                @media (max-width: 520px) { .dashboard-loading-card { padding: 32px 22px; border-radius: 22px; } .dashboard-loading h1 { font-size: 20px; } }
+                @media (prefers-reduced-motion: reduce) { .dashboard-loading *, .dashboard-loading *::before, .dashboard-loading *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
+            `}</style>
+            <section className="dashboard-loading-card" aria-label="Loading your dashboard">
+                <div className="dashboard-load-mark" aria-hidden="true">
+                    <svg className="dashboard-load-house" viewBox="0 0 48 48">
+                        <path d="M6 22 24 7l18 15M11 20v21h26V20M20 41V28h9v13M16 24h.01M33 24h.01" />
+                    </svg>
+                </div>
+                <h1>Getting your dashboard ready</h1>
+                <p>We’re gathering your estimates and saved ideas.</p>
+                <div className="dashboard-load-progress" role="progressbar" aria-label="Dashboard is loading">
+                    <span />
+                </div>
+                <div className="dashboard-load-caption">
+                    Preparing your home journey
+                    <span className="dashboard-load-dots" aria-hidden="true"><i /><i /><i /></span>
+                </div>
+            </section>
+        </div>
+    )
 
 
     const navLinks = [
