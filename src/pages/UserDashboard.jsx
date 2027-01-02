@@ -6,6 +6,7 @@ import { Toast, useToast } from '../components/Toast'
 import { Line } from 'react-chartjs-2'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js'
 import { fetchUserEstimations, getCurrentUser, saveEstimation, updateProfile, deleteEstimation, updateSavedIdeas } from '../api'
+import RoomMakeoverPage from './RoomMakeoverPage'
 
 const Icons = {
     Dashboard: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" /><rect x="14" y="3" width="7" height="5" /><rect x="14" y="12" width="7" height="9" /><rect x="3" y="16" width="7" height="5" /></svg>,
@@ -1213,7 +1214,7 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                         <button onClick={() => setSidebarOpen(!sidebarOpen)} style={{ display: 'none', background: 'none', border: 'none', cursor: 'pointer', fontSize: '24px' }} className="mobile-menu-btn">☰</button>
                         <h1 style={{ fontSize: '20px', fontWeight: 700 }}>
-                            {view === 'dashboard' ? 'Dashboard' : view === 'estimator' ? 'My Estimates' : view === 'new-estimator' ? 'New Estimate' : view === 'recommendations' ? 'Recommendations' : view === 'saved' ? 'Saved Ideas' : view === 'profile' ? 'Profile' : view === 'submit' ? 'Submit Property' : view === 'contractors' ? 'Contractor Directory' : view === 'referral' ? 'Refer & Earn' : view === 'emi' ? '🧮 EMI Calculator' : view === 'planner' ? 'AI Floor Planner' : 'Dashboard'}
+                            {view === 'dashboard' ? 'Dashboard' : view === 'estimator' ? 'My Estimates' : view === 'new-estimator' ? 'New Estimate' : view === 'recommendations' ? 'Recommendations' : view === 'saved' ? 'Saved Ideas' : view === 'profile' ? 'Profile' : view === 'submit' ? 'Submit Property' : view === 'contractors' ? 'Contractor Directory' : view === 'referral' ? 'Refer & Earn' : view === 'emi' ? '🧮 EMI Calculator' : view === 'planner' ? 'AI Floor Planner' : view === 'room-makeover' ? 'AI Room Makeover' : 'Dashboard'}
                         </h1>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -2276,6 +2277,11 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
                     {/* ---- AI FLOOR PLANNER VIEW ---- */}
                     {view === 'planner' && (
                         <FloorPlanner />
+                    )}
+
+                    {/* ---- AI ROOM MAKEOVER VIEW ---- */}
+                    {view === 'room-makeover' && (
+                        <RoomMakeoverPage embedded />
                     )}
                 </main>
             </div>

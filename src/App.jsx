@@ -7,7 +7,6 @@ import AdminLogin from './pages/AdminLogin'
 import AdminDashboard from './pages/AdminDashboard'
 import UserDashboard from './pages/UserDashboard'
 import PlannerPage from './pages/PlannerPage'
-import RoomMakeoverPage from './pages/RoomMakeoverPage'
 import KitchenEstimator from './pages/KitchenEstimator'
 import WardrobeEstimator from './pages/WardrobeEstimator'
 import FullHomeEstimator from './pages/FullHomeEstimator'
@@ -58,7 +57,7 @@ function App() {
                     <PrivateRoute><PlannerPage /></PrivateRoute>
                 } />
                 <Route path="/room-makeover" element={
-                    <PrivateRoute><RoomMakeoverPage /></PrivateRoute>
+                    <PrivateRoute><UserDashboard initialView="room-makeover" /></PrivateRoute>
                 } />
                 <Route path="/profile" element={
                     <PrivateRoute><ProfilePage /></PrivateRoute>

@@ -6,7 +6,7 @@ import './RoomMakeoverPage.css'
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
-export default function RoomMakeoverPage() {
+export default function RoomMakeoverPage({ embedded = false }) {
     const navigate = useNavigate()
     const fileInputRef = useRef(null)
     const [image, setImage] = useState(null)
@@ -57,14 +57,15 @@ export default function RoomMakeoverPage() {
     }
 
     return (
-        <main className="room-makeover-page">
-            <header className="room-makeover-header">
-                <button type="button" className="room-makeover-back" onClick={() => navigate('/user-dashboard')}>
-                    ← Dashboard
-                </button>
-                <span className="room-makeover-brand">BharatHome<span>Value</span></span>
-            </header>
-
+        <section className={`room-makeover-page${embedded ? ' is-embedded' : ''}`}>
+            {!embedded && (
+                <header className="room-makeover-header">
+                    <button type="button" className="room-makeover-back" onClick={() => navigate('/user-dashboard')}>
+                        ← Dashboard
+                    </button>
+                    <span className="room-makeover-brand">BharatHome<span>Value</span></span>
+                </header>
+            )}
             <div className="room-makeover-content">
                 <section className="room-makeover-intro">
                     <span className="room-makeover-eyebrow">AI ROOM MAKEOVER</span>
@@ -193,6 +194,6 @@ export default function RoomMakeoverPage() {
 
                 <p className="room-makeover-disclaimer">AI-generated concept for inspiration only. Colors, furniture scale, and room details may differ from real-world results.</p>
             </div>
-        </main>
+        </section>
     )
 }

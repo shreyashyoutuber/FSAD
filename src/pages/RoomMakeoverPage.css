@@ -7,6 +7,20 @@
     font-family: 'Plus Jakarta Sans', Inter, sans-serif;
 }
 
+.room-makeover-page.is-embedded {
+    min-height: 0;
+    background: transparent;
+}
+
+.room-makeover-page.is-embedded .room-makeover-content {
+    width: 100%;
+    padding: 8px 0;
+}
+
+.room-makeover-page.is-embedded .room-makeover-intro {
+    margin-bottom: 24px;
+}
+
 .room-makeover-header {
     display: flex;
     align-items: center;
