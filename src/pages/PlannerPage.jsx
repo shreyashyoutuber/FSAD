@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Stage, Layer, Rect, Text as KonvaText, Line, Group, Transformer } from 'react-konva'
 import { Toast, useToast } from '../components/Toast'
 import FloorPlanner3DViewer from '../components/FloorPlanner3DViewer'
-import { generatePlannerLayout } from '../api'
+import { generatePlannerExterior, generatePlannerLayout } from '../api'
 
 const STORAGE_KEY = 'bhv_planner_projects_v1'
 const DEFAULT_UNIT = 'ft'
@@ -11,6 +11,7 @@ const CANVAS_W = 1180
 const CANVAS_H = 760
 const TOOLBAR_TOOLS = ['select', 'room', 'wall', 'door', 'window', 'staircase', 'furniture', 'dimension', 'text', 'parking', 'column', 'beam', 'plot', 'road', 'garden']
 const FLOOR_LEVELS = ['Ground Floor', 'First Floor', 'Second Floor', 'Terrace']
+const PLANNER_ROOM_KINDS = ['living', 'kitchen', 'dining', 'bedroom', 'bathroom', 'pooja', 'study', 'staircase', 'parking', 'balcony', 'utility', 'store', 'garden']
 
 const DEFAULT_REQUIREMENTS = {
     projectName: 'My 30×50 Home',
@@ -538,6 +539,28 @@ function generateProjectFromAiLayout(requirements, layout) {
     return project
 }
 
+function toPlannerApiRequest(requirements) {
+    const specialRequirements = [
+        requirements.specialRequirements,
+        requirements.preferredRoomSizes ? `Preferred room sizes: ${requirements.preferredRoomSizes}` : '',
+    ].filter(Boolean).join('\n')
+    return {
+        plotWidthFt: Number(requirements.plotWidth),
+        plotLengthFt: Number(requirements.plotLength),
+        frontSetbackFt: Number(requirements.frontSetback),
+        rearSetbackFt: Number(requirements.rearSetback),
+        leftSetbackFt: Number(requirements.leftSetback),
+        rightSetbackFt: Number(requirements.rightSetback),
+        floors: Number(requirements.floors),
+        rooms: PLANNER_ROOM_KINDS.map(kind => ({ kind, count: Number(requirements[kind] || 0) })),
+        style: requirements.style,
+        specialRequirements,
+        roadDirection: requirements.roadDirection,
+        entranceDirection: requirements.entranceDirection,
+        vastu: Boolean(requirements.vastu),
+    }
+}
+
 function scaleRoomByName(project, floorId, matcher, factor = 1.1) {
     const next = clone(project)
     const floor = next.floors.find(f => f.id === floorId) || next.floors[0]
@@ -650,7 +673,7 @@ function modifyPlanWithPrompt(project, prompt) {
     return { project, message: 'I understood the request, but it needs a more specific instruction. Try: add a bedroom, make the kitchen bigger, or add parking for 2 cars.' }
 }
 
-function PlannerObject({ element, isSelected, onSelect, onDragEnd, onTransformEnd, nodeRef, scale }) {
+function PlannerObject({ element, isSelected, onSelect, onDragEnd, onTransformEnd, nodeRef, scale, architecturalMode }) {
     const baseStyle = {
         x: element.x,
         y: element.y,
@@ -665,19 +688,34 @@ function PlannerObject({ element, isSelected, onSelect, onDragEnd, onTransformEn
     }
 
     const roomLabel = element.kind === 'room' && element.name ? element.name : null
-    const area = element.kind === 'room' ? `${displayArea(element.width * element.height, 'ft')}` : ''
+    const area = element.kind === 'room'
+        ? architecturalMode
+            ? `${formatFeetInches(element.width)} × ${formatFeetInches(element.height)}  |  ${displayArea(element.width * element.height, 'ft')}`
+            : `${displayArea(element.width * element.height, 'ft')}`
+        : ''
 
     return (
         <>
             <Rect
                 {...baseStyle}
-                fill={element.fill || '#fff'}
-                stroke={isSelected ? '#fb923c' : element.stroke || '#f97316'}
-                strokeWidth={isSelected ? 0.22 : element.strokeWidth || 0.12}
+                fill={architecturalMode && element.kind === 'room' ? '#ffffff' : element.fill || '#fff'}
+                stroke={isSelected ? '#fb923c' : architecturalMode && element.kind === 'room' ? '#111827' : element.stroke || '#f97316'}
+                strokeWidth={isSelected ? 0.22 : architecturalMode && element.kind === 'room' ? 0.28 : element.strokeWidth || 0.12}
                 dash={element.kind === 'road' ? [6, 4] : element.kind === 'dimension' ? [4, 4] : undefined}
-                cornerRadius={element.kind === 'door' ? 0.08 : element.kind === 'window' ? 0.05 : 0.16}
+                cornerRadius={architecturalMode && element.kind === 'room' ? 0 : element.kind === 'door' ? 0.08 : element.kind === 'window' ? 0.05 : 0.16}
                 onTransformEnd={onTransformEnd}
             />
+            {architecturalMode && element.kind === 'room' && element.width > 0.5 && element.height > 0.5 && (
+                <Rect
+                    x={element.x + 0.18}
+                    y={element.y + 0.18}
+                    width={element.width - 0.36}
+                    height={element.height - 0.36}
+                    stroke="#64748b"
+                    strokeWidth={0.05}
+                    listening={false}
+                />
+            )}
             {roomLabel && (
                 <>
                     <KonvaText
@@ -737,6 +775,115 @@ function PlannerObject({ element, isSelected, onSelect, onDragEnd, onTransformEn
     )
 }
 
+function blueprintOpenings(rooms) {
+    const doors = []
+    const sharedEdge = (room, side, other) => {
+        const tolerance = 0.08
+        if (side === 'top' || side === 'bottom') {
+            const y = side === 'top' ? room.y : room.y + room.height
+            const otherY = side === 'top' ? other.y + other.height : other.y
+            const overlap = Math.min(room.x + room.width, other.x + other.width) - Math.max(room.x, other.x)
+            return Math.abs(y - otherY) <= tolerance && overlap > 0.2
+        }
+        const x = side === 'left' ? room.x : room.x + room.width
+        const otherX = side === 'left' ? other.x + other.width : other.x
+        const overlap = Math.min(room.y + room.height, other.y + other.height) - Math.max(room.y, other.y)
+        return Math.abs(x - otherX) <= tolerance && overlap > 0.2
+    }
+
+    for (let i = 0; i < rooms.length; i += 1) {
+        for (let j = i + 1; j < rooms.length; j += 1) {
+            const first = rooms[i]
+            const second = rooms[j]
+            if (first.floor !== second.floor) continue
+
+            const verticalTouch = Math.abs(first.x + first.width - second.x) <= 0.08
+                || Math.abs(second.x + second.width - first.x) <= 0.08
+            const verticalStart = Math.max(first.y, second.y)
+            const verticalEnd = Math.min(first.y + first.height, second.y + second.height)
+            if (verticalTouch && verticalEnd - verticalStart >= 3) {
+                const wallX = Math.abs(first.x + first.width - second.x) <= 0.08 ? second.x : first.x
+                const width = Math.min(3, verticalEnd - verticalStart - 0.2)
+                doors.push({ orientation: 'vertical', x: wallX, y: (verticalStart + verticalEnd - width) / 2, width })
+                continue
+            }
+
+            const horizontalTouch = Math.abs(first.y + first.height - second.y) <= 0.08
+                || Math.abs(second.y + second.height - first.y) <= 0.08
+            const horizontalStart = Math.max(first.x, second.x)
+            const horizontalEnd = Math.min(first.x + first.width, second.x + second.width)
+            if (horizontalTouch && horizontalEnd - horizontalStart >= 3) {
+                const wallY = Math.abs(first.y + first.height - second.y) <= 0.08 ? second.y : first.y
+                const width = Math.min(3, horizontalEnd - horizontalStart - 0.2)
+                doors.push({ orientation: 'horizontal', x: (horizontalStart + horizontalEnd - width) / 2, y: wallY, width })
+            }
+        }
+    }
+
+    const windows = rooms.flatMap(room => {
+        const edges = [
+            { side: 'top', orientation: 'horizontal', x: room.x, y: room.y, length: room.width },
+            { side: 'right', orientation: 'vertical', x: room.x + room.width, y: room.y, length: room.height },
+            { side: 'bottom', orientation: 'horizontal', x: room.x, y: room.y + room.height, length: room.width },
+            { side: 'left', orientation: 'vertical', x: room.x, y: room.y, length: room.height },
+        ]
+        const edge = edges.find(candidate => candidate.length >= 4
+            && !rooms.some(other => other.id !== room.id && sharedEdge(room, candidate.side, other)))
+        if (!edge) return []
+        const width = Math.min(4, edge.length - 1)
+        return [{
+            orientation: edge.orientation,
+            x: edge.orientation === 'horizontal' ? edge.x + (edge.length - width) / 2 : edge.x,
+            y: edge.orientation === 'vertical' ? edge.y + (edge.length - width) / 2 : edge.y,
+            width,
+        }]
+    })
+
+    return { doors, windows }
+}
+
+function BlueprintOpenings({ rooms }) {
+    const { doors, windows } = blueprintOpenings(rooms)
+    const doorSwingPoints = door => Array.from({ length: 9 }, (_, index) => {
+        const angle = (Math.PI / 2) * index / 8
+        if (door.orientation === 'horizontal') {
+            return [door.x + door.width * Math.sin(angle), door.y + door.width * Math.cos(angle)]
+        }
+        return [door.x - door.width * Math.cos(angle), door.y + door.width * Math.sin(angle)]
+    }).flat()
+
+    return (
+        <>
+            {doors.map((door, index) => door.orientation === 'horizontal' ? (
+                <Fragment key={`door-${index}`}>
+                    <Rect x={door.x} y={door.y - 0.34} width={door.width} height={0.68} fill="#ffffff" listening={false} />
+                    <Line points={[door.x, door.y, door.x, door.y + door.width]} stroke="#111827" strokeWidth={0.08} listening={false} />
+                    <Line points={doorSwingPoints(door)} stroke="#475569" strokeWidth={0.05} listening={false} />
+                </Fragment>
+            ) : (
+                <Fragment key={`door-${index}`}>
+                    <Rect x={door.x - 0.34} y={door.y} width={0.68} height={door.width} fill="#ffffff" listening={false} />
+                    <Line points={[door.x, door.y, door.x - door.width, door.y]} stroke="#111827" strokeWidth={0.08} listening={false} />
+                    <Line points={doorSwingPoints(door)} stroke="#475569" strokeWidth={0.05} listening={false} />
+                </Fragment>
+            ))}
+            {windows.map((window, index) => window.orientation === 'horizontal' ? (
+                <Fragment key={`window-${index}`}>
+                    <Rect x={window.x} y={window.y - 0.32} width={window.width} height={0.64} fill="#ffffff" listening={false} />
+                    <Line points={[window.x, window.y - 0.09, window.x + window.width, window.y - 0.09]} stroke="#475569" strokeWidth={0.07} listening={false} />
+                    <Line points={[window.x, window.y + 0.09, window.x + window.width, window.y + 0.09]} stroke="#475569" strokeWidth={0.07} listening={false} />
+                </Fragment>
+            ) : (
+                <Fragment key={`window-${index}`}>
+                    <Rect x={window.x - 0.32} y={window.y} width={0.64} height={window.width} fill="#ffffff" listening={false} />
+                    <Line points={[window.x - 0.09, window.y, window.x - 0.09, window.y + window.width]} stroke="#475569" strokeWidth={0.07} listening={false} />
+                    <Line points={[window.x + 0.09, window.y, window.x + 0.09, window.y + window.width]} stroke="#475569" strokeWidth={0.07} listening={false} />
+                </Fragment>
+            ))}
+        </>
+    )
+}
+
 export default function PlannerPage() {
     const navigate = useNavigate()
     const { toasts, toast, removeToast } = useToast()
@@ -768,6 +915,9 @@ export default function PlannerPage() {
     const [project, setProject] = useState(() => generatePlanFromRequirements(DEFAULT_REQUIREMENTS))
     const [hasGeneratedPlan, setHasGeneratedPlan] = useState(false)
     const [isGeneratingPlan, setIsGeneratingPlan] = useState(false)
+    const [isGeneratingExterior, setIsGeneratingExterior] = useState(false)
+    const [exteriorImage, setExteriorImage] = useState(null)
+    const [blueprintMode, setBlueprintMode] = useState(false)
 
     const canvasWidth = 1100
     const canvasHeight = 740
@@ -967,7 +1117,7 @@ export default function PlannerPage() {
             unit: selectedUnit,
             ...setbacks,
         }
-        const roomKinds = ['living', 'kitchen', 'dining', 'bedroom', 'bathroom', 'pooja', 'study', 'staircase', 'parking', 'balcony', 'utility', 'store', 'garden']
+        const roomKinds = PLANNER_ROOM_KINDS
         const rooms = roomKinds.map(kind => ({
             kind,
             count: Number(requirements[kind] || 0),
@@ -982,29 +1132,14 @@ export default function PlannerPage() {
             toast.error('Choose between 1 and 60 rooms for your concept plan.')
             return
         }
-        const specialRequirements = [
-            requirements.specialRequirements,
-            requirements.preferredRoomSizes ? `Preferred room sizes: ${requirements.preferredRoomSizes}` : '',
-        ].filter(Boolean).join('\n')
-        if (specialRequirements.length > 1000) {
+        if (toPlannerApiRequest(requirements).specialRequirements.length > 1000) {
             toast.error('Keep special requirements and preferred room sizes under 1,000 characters.')
             return
         }
 
         setIsGeneratingPlan(true)
         try {
-            const layout = await generatePlannerLayout({
-                plotWidthFt,
-                plotLengthFt,
-                ...Object.fromEntries(Object.entries(setbacks).map(([key, value]) => [`${key}Ft`, value])),
-                floors: Number(requirements.floors),
-                rooms,
-                style: requirements.style,
-                specialRequirements,
-                roadDirection: requirements.roadDirection,
-                entranceDirection: requirements.entranceDirection,
-                vastu: requirements.vastu,
-            })
+            const layout = await generatePlannerLayout(toPlannerApiRequest(requirements))
             const next = generateProjectFromAiLayout(requirements, layout)
             next.name = aiRequest.projectName || projectName
             next.id = projectId || uid('project')
@@ -1016,12 +1151,49 @@ export default function PlannerPage() {
             setSelectedFloorId(next.floors[0]?.id || null)
             setSelectedElementId(null)
             setMode('manual')
+            setBlueprintMode(true)
+            setExteriorImage(null)
             toast.success('AI concept generated and passed basic geometry checks. It is not construction-approved; get professional review.')
             if (layout.notes?.length) toast.info(layout.notes[0])
         } catch (error) {
             toast.error(error.message || 'AI plan generation failed. Please try again.')
         } finally {
             setIsGeneratingPlan(false)
+        }
+    }
+
+    const handleGenerateExterior = async () => {
+        const requirements = project.meta?.requirements || DEFAULT_REQUIREMENTS
+        const roomCounts = Object.fromEntries(PLANNER_ROOM_KINDS.map(kind => [
+            kind,
+            project.floors.flatMap(floor => floor.elements)
+                .filter(element => element.kind === 'room' && element.metadata?.roomType === kind).length,
+        ]))
+        const exteriorRequirements = {
+            ...DEFAULT_REQUIREMENTS,
+            ...requirements,
+            plotWidth: project.plot.width,
+            plotLength: project.plot.length,
+            frontSetback: project.plot.frontSetback,
+            rearSetback: project.plot.rearSetback,
+            leftSetback: project.plot.leftSetback,
+            rightSetback: project.plot.rightSetback,
+            floors: project.floors.length,
+            ...roomCounts,
+        }
+        setIsGeneratingExterior(true)
+        try {
+            const result = await generatePlannerExterior(toPlannerApiRequest(exteriorRequirements))
+            setExteriorImage({
+                src: `data:${result.mimeType};base64,${result.imageData}`,
+                mimeType: result.mimeType,
+                note: result.note,
+            })
+            toast.success('Exterior concept image generated.')
+        } catch (error) {
+            toast.error(error.message || 'Exterior image generation failed. Please try again.')
+        } finally {
+            setIsGeneratingExterior(false)
         }
     }
 
@@ -1454,7 +1626,10 @@ export default function PlannerPage() {
                                 <ul className="planner-helper" style={{ paddingLeft: 18, margin: 0 }}>
                                     <li>Uses Google Gemini to suggest room locations and sizes.</li>
                                     <li>Checks requested room counts, plot setbacks, and overlap before displaying.</li>
-                                    <li>Keeps accepted room rectangles editable on the canvas.</li>
+                                    <li>Switch to Blueprint view for a monochrome, dimension-labelled 2D concept drawing.</li>
+                                    <li>Blueprint door and window marks are schematic; circulation and opening locations are not professionally checked.</li>
+                                    <li>Generate an optional exterior image separately; it is illustrative, not an exact 3D model of the plan.</li>
+                                    <li>Exterior image generation uses Gemini image-model quota and may incur charges depending on your Google AI plan.</li>
                                     <li>Does not verify local codes, access, structure, utilities, permits, or construction feasibility. Professional review is required.</li>
                                     <li>Plot and design details are sent to Google Gemini; do not enter sensitive information.</li>
                                 </ul>
@@ -1495,9 +1670,11 @@ export default function PlannerPage() {
                         <button className="planner-toolbar-btn" onClick={handleSaveVersion}>Save Version</button>
                         <button className="planner-toolbar-btn" onClick={() => setMode(mode === 'ai' ? 'manual' : 'ai')}>Guided / Manual</button>
                         <button className="planner-toolbar-btn" onClick={() => setGridOn(v => !v)}>{gridOn ? 'Grid On' : 'Grid Off'}</button>
+                        <button className="planner-toolbar-btn" onClick={() => setBlueprintMode(value => !value)}>{blueprintMode ? 'Color Plan' : 'Blueprint View'}</button>
                         <button className="planner-toolbar-btn" onClick={() => setSnapOn(v => !v)}>{snapOn ? 'Snap On' : 'Snap Off'}</button>
                         <button className="planner-toolbar-btn" onClick={() => setMeasureOn(v => !v)}>{measureOn ? 'Measure On' : 'Measure Off'}</button>
                         <button className="planner-toolbar-btn" onClick={() => setViewMode(v => (v === '2d' ? '3d' : '2d'))}>{viewMode === '2d' ? '3D View' : '2D Plan'}</button>
+                        <button className="planner-toolbar-btn" onClick={handleGenerateExterior} disabled={isGeneratingExterior}>{isGeneratingExterior ? 'Generating exterior...' : 'Generate exterior image'}</button>
                         <button className="planner-toolbar-btn" onClick={() => setZoom(z => clamp(z + 0.1, 0.5, 2))}>Zoom In</button>
                         <button className="planner-toolbar-btn" onClick={() => setZoom(z => clamp(z - 0.1, 0.5, 2))}>Zoom Out</button>
                         <button className="planner-toolbar-btn" onClick={() => setZoom(1)}>Fit to Screen</button>
@@ -1560,11 +1737,11 @@ export default function PlannerPage() {
                                         <Line key={`gh-${i}`} points={[0, i, project.plot.width, i]} stroke="#e2e8f0" strokeWidth={0.04} listening={false} />
                                     ))}
 
-                                    <Rect x={0} y={0} width={project.plot.width} height={project.plot.length} fill={viewMode === '3d' ? '#0f172a' : '#fffdf8'} stroke="#0f172a" strokeWidth={0.15} dash={[0]} listening={false} />
-                                    <Rect x={project.plot.leftSetback} y={project.plot.frontSetback} width={Math.max(0, project.plot.width - project.plot.leftSetback - project.plot.rightSetback)} height={Math.max(0, project.plot.length - project.plot.frontSetback - project.plot.rearSetback)} fill="rgba(251, 146, 60, 0.05)" stroke="#fb923c" strokeWidth={0.08} dash={[0.4, 0.4]} listening={false} />
+                                    <Rect x={0} y={0} width={project.plot.width} height={project.plot.length} fill={viewMode === '3d' ? '#0f172a' : blueprintMode ? '#ffffff' : '#fffdf8'} stroke="#0f172a" strokeWidth={0.15} dash={[0]} listening={false} />
+                                    <Rect x={project.plot.leftSetback} y={project.plot.frontSetback} width={Math.max(0, project.plot.width - project.plot.leftSetback - project.plot.rightSetback)} height={Math.max(0, project.plot.length - project.plot.frontSetback - project.plot.rearSetback)} fill={blueprintMode ? 'rgba(100, 116, 139, 0.03)' : 'rgba(251, 146, 60, 0.05)'} stroke={blueprintMode ? '#64748b' : '#fb923c'} strokeWidth={0.08} dash={[0.4, 0.4]} listening={false} />
                                     <KonvaText x={0.5} y={-1.6} text={`Project: ${projectName}`} fontSize={0.5} fill="#0f172a" fontStyle="bold" listening={false} />
                                     <KonvaText x={0.5} y={project.plot.length + 0.7} text={`Plot: ${formatLength(project.plot.width, unit)} × ${formatLength(project.plot.length, unit)}`} fontSize={0.42} fill="#475569" listening={false} />
-                                    <KonvaText x={project.plot.width - 8} y={-1.6} text="North" fontSize={0.42} fill="#475569" listening={false} />
+                                    <KonvaText x={Math.max(0.5, project.plot.width - 8)} y={-1.6} text={blueprintMode ? 'N ↑  |  CONCEPT ONLY' : 'North'} fontSize={0.42} fill="#475569" listening={false} />
 
                                     {floorElements.map((element) => (
                                         <PlannerObject
@@ -1576,8 +1753,13 @@ export default function PlannerPage() {
                                             onTransformEnd={() => handleTransformEnd(element.id)}
                                             nodeRef={(node) => { if (node) nodeRefs.current[element.id] = node }}
                                             scale={scale}
+                                            architecturalMode={blueprintMode && project.meta?.mode === 'ai'}
                                         />
                                     ))}
+
+                                    {blueprintMode && project.meta?.mode === 'ai' && (
+                                        <BlueprintOpenings rooms={floorElements.filter(element => element.kind === 'room')} />
+                                    )}
 
                                     {draftRect && (() => {
                                         const x = Math.min(draftRect.start.x, draftRect.current.x)
@@ -1702,6 +1884,16 @@ export default function PlannerPage() {
             </div>
 
             <div style={{ padding: '0 18px 24px' }}>
+                {exteriorImage && (
+                    <section className="planner-panel" style={{ maxWidth: 860, margin: '0 auto 18px', padding: 16 }}>
+                        <h3 style={{ margin: '0 0 8px' }}>AI exterior concept</h3>
+                        <p className="planner-helper" style={{ marginTop: 0 }}>
+                            {exteriorImage.note} This visual is independently generated and may not match the room layout, dimensions, materials, or construction details.
+                        </p>
+                        <img src={exteriorImage.src} alt="AI-generated illustrative exterior concept for the home" style={{ display: 'block', width: '100%', maxHeight: 620, objectFit: 'contain', background: '#f8fafc', borderRadius: 12 }} />
+                        <a className="planner-toolbar-btn" href={exteriorImage.src} download={`${projectName || 'home'}-exterior-concept.${exteriorImage.mimeType === 'image/jpeg' ? 'jpg' : exteriorImage.mimeType === 'image/webp' ? 'webp' : 'png'}`} style={{ display: 'inline-block', marginTop: 12, color: '#0f172a', textDecoration: 'none' }}>Download exterior image</a>
+                    </section>
+                )}
                 <div className="planner-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                         <input className="planner-input" style={{ flex: 1, minWidth: 240 }} value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="Project name" />

@@ -1,6 +1,7 @@
 package com.bharathome.database.service;
 
 import com.bharathome.database.dto.PlannerGenerationRequest;
+import com.bharathome.database.dto.PlannerExteriorResponse;
 import com.bharathome.database.dto.PlannerLayoutResponse;
 import com.bharathome.database.exception.PlannerServiceException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,6 +20,7 @@ import org.springframework.web.client.RestTemplate;
 import com.fasterxml.jackson.core.JsonProcessingException;
 
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,19 +41,110 @@ public class PlannerAiService {
     @Value("${app.gemini.model:gemini-3.5-flash-lite}")
     private String model;
 
+    @Value("${app.gemini.image-model:gemini-3.1-flash-lite-image}")
+    private String imageModel;
+
     public PlannerAiService(
             RestTemplateBuilder restTemplateBuilder,
             ObjectMapper objectMapper,
             PlannerLayoutValidator validator) {
         this.restTemplate = restTemplateBuilder
                 .connectTimeout(Duration.ofSeconds(10))
-                .readTimeout(Duration.ofSeconds(60))
+                .readTimeout(Duration.ofSeconds(120))
                 .build();
         this.objectMapper = objectMapper;
         this.validator = validator;
     }
 
     public PlannerLayoutResponse generate(PlannerGenerationRequest request) {
+        validateRequest(request);
+        PlannerLayoutResponse layout = requestLayout(request);
+        List<String> errors = validator.validate(request, layout);
+        if (!errors.isEmpty()) {
+            throw new PlannerServiceException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "The AI layout failed geometry checks: " + String.join(" ", errors));
+        }
+        return layout;
+    }
+
+    public PlannerExteriorResponse generateExterior(PlannerGenerationRequest request) {
+        validateRequest(request);
+        String prompt = """
+                Generate one photorealistic exterior architectural concept image of a contemporary Indian family home.
+                Show the front facade from a street-level three-quarter view, landscaped tropical Indian setting,
+                realistic materials, daylight, and a tasteful modern residential style. The user's requested style is:
+                %s. The plot is %.1f feet wide by %.1f feet deep, with %d floors. The requested spaces are:
+                %s. Main entrance faces %s. Create a visually plausible exterior for this brief.
+                This is an inspirational exterior image only. Do not include floor-plan diagrams, labels, text,
+                measurements, logos, watermarks added by you, people, or claims of code compliance. The rendering is
+                not a precise 3D model and is not guaranteed to match room geometry, structural design, or a buildable
+                plan.
+                """.formatted(
+                request.style() == null || request.style().isBlank() ? "modern" : request.style(),
+                request.plotWidthFt(),
+                request.plotLengthFt(),
+                request.floors(),
+                request.rooms().stream()
+                        .filter(room -> room.count() > 0)
+                        .map(room -> room.count() + " " + room.kind())
+                        .reduce((first, second) -> first + ", " + second)
+                        .orElse("residential living spaces"),
+                request.entranceDirection() == null ? "unspecified" : request.entranceDirection());
+
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("x-goog-api-key", apiKey.trim());
+            headers.set("Api-Revision", "2026-05-20");
+            Map<String, Object> body = Map.of(
+                    "model", imageModel,
+                    "input", List.of(Map.of("type", "text", "text", prompt)));
+            JsonNode response = restTemplate.postForObject(
+                    "https://generativelanguage.googleapis.com/v1beta/interactions",
+                    new HttpEntity<>(body, headers),
+                    JsonNode.class);
+            JsonNode image = findImageContent(response == null ? null : response.path("steps"));
+            if (image == null || !image.path("data").isTextual()) {
+                throw new PlannerServiceException(HttpStatus.BAD_GATEWAY,
+                        "The image model returned no exterior image. Check the configured Gemini image model.");
+            }
+            String imageData = image.path("data").asText();
+            String mimeType = image.path("mime_type").asText("image/png");
+            if (!Set.of("image/png", "image/jpeg", "image/webp").contains(mimeType)
+                    || imageData.length() > 11_200_000) {
+                throw new PlannerServiceException(HttpStatus.BAD_GATEWAY,
+                        "The image model returned an unsupported or oversized image.");
+            }
+            try {
+                Base64.getDecoder().decode(imageData);
+            } catch (IllegalArgumentException exception) {
+                throw new PlannerServiceException(HttpStatus.BAD_GATEWAY,
+                        "The image model returned invalid image data.");
+            }
+            return new PlannerExteriorResponse(
+                    imageData,
+                    mimeType,
+                    "Illustrative exterior concept only; it is not a verified 3D model of the floor plan.");
+        } catch (PlannerServiceException exception) {
+            throw exception;
+        } catch (RestClientResponseException exception) {
+            HttpStatus status = exception.getStatusCode().value() == 429
+                    ? HttpStatus.SERVICE_UNAVAILABLE
+                    : HttpStatus.BAD_GATEWAY;
+            throw new PlannerServiceException(status,
+                    exception.getStatusCode().value() == 429
+                            ? "Gemini image-generation quota or rate limit reached. Please wait and try again."
+                            : "Gemini image generation failed. Check API access and GEMINI_IMAGE_MODEL.");
+        } catch (ResourceAccessException exception) {
+            throw new PlannerServiceException(HttpStatus.GATEWAY_TIMEOUT,
+                    "Exterior image generation timed out. Please try again.");
+        } catch (RestClientException exception) {
+            throw new PlannerServiceException(HttpStatus.BAD_GATEWAY,
+                    "Gemini returned an unreadable exterior-image response.");
+        }
+    }
+
+    private void validateRequest(PlannerGenerationRequest request) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new PlannerServiceException(HttpStatus.SERVICE_UNAVAILABLE,
                     "AI planner is not configured. Set GEMINI_API_KEY on the backend.");
@@ -69,14 +162,24 @@ public class PlannerAiService {
                 throw new PlannerServiceException(HttpStatus.BAD_REQUEST, "Unsupported room type.");
             }
         }
+    }
 
-        PlannerLayoutResponse layout = requestLayout(request);
-        List<String> errors = validator.validate(request, layout);
-        if (!errors.isEmpty()) {
-            throw new PlannerServiceException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "The AI layout failed geometry checks: " + String.join(" ", errors));
+    private JsonNode findImageContent(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
         }
-        return layout;
+        if ("image".equals(node.path("type").asText()) && node.path("data").isTextual()) {
+            return node;
+        }
+        if (node.isContainerNode()) {
+            for (JsonNode child : node) {
+                JsonNode found = findImageContent(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private PlannerLayoutResponse requestLayout(PlannerGenerationRequest request) {

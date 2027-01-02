@@ -76,6 +76,8 @@ GOOGLE_CLIENT_SECRET=your_google_client_secret
 GEMINI_API_KEY=your_google_ai_studio_api_key
 # Optional; defaults to gemini-3.5-flash-lite
 GEMINI_MODEL=gemini-3.5-flash-lite
+# Optional; used only when generating an exterior concept image
+GEMINI_IMAGE_MODEL=gemini-3.1-flash-lite-image
 
 # Run the backend
 mvn spring-boot:run
@@ -105,8 +107,9 @@ mvn spring-boot:run
 | `JWT_SECRET` | Secret key for JWT signing |
 | `GEMINI_API_KEY` | Server-side Google Gemini API key used by the guided floor-plan concept generator |
 | `GEMINI_MODEL` | Gemini model name (optional; defaults to `gemini-3.5-flash-lite`) |
+| `GEMINI_IMAGE_MODEL` | Gemini image model for optional exterior concept images (defaults to `gemini-3.1-flash-lite-image`) |
 
-The guided planner sends plot dimensions, setbacks, room counts, and design preferences to Gemini. The backend checks returned room counts, plot/setback containment, floor numbers, and room overlap before showing a layout. These checks do not establish compliance with local building codes, accessibility, structural safety, permits, or construction feasibility. Treat all output as a preliminary concept and have a qualified local professional review it. Provider availability, quotas, pricing, and data handling depend on Google's current terms.
+The guided planner sends plot dimensions, setbacks, room counts, and design preferences to Gemini. The backend checks returned room counts, plot/setback containment, floor numbers, and room overlap before showing a layout. These checks do not establish compliance with local building codes, accessibility, structural safety, permits, or construction feasibility. Treat all output as a preliminary concept and have a qualified local professional review it. The optional exterior image is a separate illustrative generation, not an exact 3D model of the plan; image model usage may consume quota or incur charges. Provider availability, quotas, pricing, and data handling depend on Google's current terms.
 
 ---
 

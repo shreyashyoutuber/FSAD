@@ -77,6 +77,28 @@ export const generatePlannerLayout = async (requirements) => {
     return response.json();
 };
 
+export const generatePlannerExterior = async (requirements) => {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/planner/exterior`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requirements),
+        timeout: 180000,
+    });
+    if (!response.ok) {
+        let message = "Exterior image generation failed.";
+        const responseCopy = response.clone();
+        try {
+            const errorData = await response.json();
+            message = errorData.message || errorData.error || message;
+        } catch {
+            const text = await responseCopy.text();
+            message = text || message;
+        }
+        throw new Error(message);
+    }
+    return response.json();
+};
+
 // ── OTP ──────────────────────────────────────────────────────────────────────
 export const sendOtp = async (email, name) => {
     const response = await fetchWithTimeout(`${API_BASE_URL}/auth/send-otp`, {
