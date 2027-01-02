@@ -99,6 +99,31 @@ export const generatePlannerExterior = async (requirements) => {
     return response.json();
 };
 
+export const generateRoomMakeover = async (image, preferences) => {
+    const formData = new FormData();
+    formData.append("image", image);
+    formData.append("preferences", preferences);
+
+    const response = await fetchWithTimeout(`${API_BASE_URL}/room-makeover/generate`, {
+        method: "POST",
+        body: formData,
+        timeout: 180000,
+    });
+    if (!response.ok) {
+        let message = "Room redesign failed.";
+        const responseCopy = response.clone();
+        try {
+            const errorData = await response.json();
+            message = errorData.message || errorData.error || message;
+        } catch {
+            const text = await responseCopy.text();
+            message = text || message;
+        }
+        throw new Error(message);
+    }
+    return response.json();
+};
+
 // ── OTP ──────────────────────────────────────────────────────────────────────
 export const sendOtp = async (email, name) => {
     const response = await fetchWithTimeout(`${API_BASE_URL}/auth/send-otp`, {

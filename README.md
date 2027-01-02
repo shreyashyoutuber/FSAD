@@ -105,11 +105,13 @@ mvn spring-boot:run
 | `GOOGLE_CLIENT_ID` | Google OAuth2 client ID |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth2 client secret |
 | `JWT_SECRET` | Secret key for JWT signing |
-| `GEMINI_API_KEY` | Server-side Google Gemini API key used by the guided floor-plan concept generator |
+| `GEMINI_API_KEY` | Server-side Google Gemini API key used by AI floor-plan concepts and room makeovers |
 | `GEMINI_MODEL` | Gemini model name (optional; defaults to `gemini-3.5-flash-lite`) |
-| `GEMINI_IMAGE_MODEL` | Gemini image model for optional exterior concept images (defaults to `gemini-3.1-flash-lite-image`) |
+| `GEMINI_IMAGE_MODEL` | Gemini image model for exterior concepts and photo-based room makeovers (defaults to `gemini-3.1-flash-lite-image`) |
 
 The guided planner starts with no preselected rooms or quantities. Users name the spaces they need, choose quantities and floors, and enter plot dimensions and any optional preferences. Gemini uses those requirements to propose a layout; the backend checks requested names/counts, plot/setback containment, floor numbers, and room overlap before showing it. These checks do not establish compliance with local building codes, accessibility, structural safety, permits, or construction feasibility. Treat all output as a preliminary concept and have a qualified local professional review it. The optional exterior image is a separate illustrative generation, not an exact 3D model of the plan; image model usage may consume quota or incur charges. Provider availability, quotas, pricing, and data handling depend on Google's current terms.
+
+The protected **AI Room Makeover** page lets a signed-in user upload one JPG, PNG, or WebP room photo (up to 10 MB), optionally add a freeform style preference, and request an AI redesign. The photo is processed by the configured Gemini image model and is not saved to the BharatHome account by this feature. The generated image is an inspiration concept, not a promise of exact room geometry, furniture fit, or real-world colors; provider usage may consume quota or incur charges.
 
 ---
 

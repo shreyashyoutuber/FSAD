@@ -1165,6 +1165,7 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
         { icon: <Icons.New />, label: 'New Estimate', key: 'new-estimator' },
         { icon: <Icons.Sparkles />, label: 'Recommendations', key: 'recommendations', badge: unreadChats },
         { icon: <Icons.Bookmark />, label: 'Saved Ideas', key: 'saved', badge: Array.isArray(savedIdeas) ? savedIdeas.length : 0 },
+        { icon: <Icons.Sparkles />, label: 'Room Makeover', key: 'room-makeover', route: '/room-makeover' },
         { icon: <Icons.New />, label: 'AI Planner', key: 'planner', route: '/planner' },
         { icon: <Icons.Home />, label: 'Submit Property', key: 'submit' },
         { icon: <Icons.Gift />, label: 'Refer & Earn', key: 'referral' },
@@ -1314,6 +1315,17 @@ export default function UserDashboard({ initialView = 'dashboard' }) {
                                     <h2 style={{ fontSize: '26px', fontWeight: 800 }}>Welcome back, {userData.name}!</h2>
                                     <p style={{ color: 'var(--muted)' }}>Here's an overview of your property improvement journey</p>
                                 </div>
+
+                                <section className="card animate-slideUp stagger-1" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '24px', flexWrap: 'wrap', marginBottom: '28px', padding: '26px', border: '1px solid #ffead5', background: 'linear-gradient(120deg, #fff8f1, #ffffff 70%)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flex: '1 1 360px' }}>
+                                        <div aria-hidden="true" style={{ width: '54px', height: '54px', display: 'grid', placeItems: 'center', borderRadius: '16px', background: '#ffedd5', color: '#c45b0b', fontSize: '26px' }}>✦</div>
+                                        <div>
+                                            <h3 style={{ margin: 0, fontSize: '19px', fontWeight: 800 }}>See your room reimagined</h3>
+                                            <p style={{ color: 'var(--muted)', margin: '5px 0 0', lineHeight: 1.5 }}>Upload a room photo and preview coordinated colors, furniture, and decor.</p>
+                                        </div>
+                                    </div>
+                                    <button type="button" onClick={() => navigate('/room-makeover')} className="btn-submit button-press" style={{ whiteSpace: 'nowrap' }}>Try AI Room Makeover →</button>
+                                </section>
 
                                 {/* Property Card */}
                                 {activeProperty ? (

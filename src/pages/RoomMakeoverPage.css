@@ -1,0 +1,519 @@
+.room-makeover-page {
+    min-height: 100vh;
+    color: #1f2937;
+    background:
+        radial-gradient(ellipse at 12% 0%, rgba(245, 158, 11, .12), transparent 33rem),
+        #f7f8fb;
+    font-family: 'Plus Jakarta Sans', Inter, sans-serif;
+}
+
+.room-makeover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 70px;
+    padding: 0 clamp(18px, 5vw, 64px);
+    background: rgba(255, 255, 255, .9);
+    border-bottom: 1px solid #edf0f4;
+}
+
+.room-makeover-back {
+    padding: 9px 13px;
+    color: #4b5563;
+    font: inherit;
+    font-weight: 700;
+    background: #f6f7f9;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.room-makeover-brand {
+    color: #18233a;
+    font-size: 17px;
+    font-weight: 900;
+    letter-spacing: -.04em;
+}
+
+.room-makeover-brand span {
+    color: #e87513;
+}
+
+.room-makeover-content {
+    width: min(1140px, calc(100% - 36px));
+    margin: 0 auto;
+    padding: 42px 0 34px;
+}
+
+.room-makeover-intro {
+    max-width: 720px;
+    margin: 0 auto 30px;
+    text-align: center;
+}
+
+.room-makeover-eyebrow {
+    color: #d66a10;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: .16em;
+}
+
+.room-makeover-intro h1 {
+    margin: 10px 0 8px;
+    color: #172033;
+    font-size: clamp(28px, 4vw, 42px);
+    font-weight: 900;
+    letter-spacing: -.055em;
+    line-height: 1.12;
+}
+
+.room-makeover-intro p {
+    margin: 0;
+    color: #667085;
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+.room-makeover-grid {
+    display: grid;
+    grid-template-columns: minmax(310px, .85fr) minmax(0, 1.15fr);
+    gap: 20px;
+    align-items: stretch;
+}
+
+.room-makeover-card {
+    min-width: 0;
+    padding: clamp(18px, 2.5vw, 26px);
+    background: rgba(255, 255, 255, .94);
+    border: 1px solid #e9edf3;
+    border-radius: 20px;
+    box-shadow: 0 14px 38px rgba(27, 39, 57, .055);
+}
+
+.room-makeover-section-heading {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 18px;
+}
+
+.room-makeover-step {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    place-items: center;
+    color: #bc590a;
+    font-size: 13px;
+    font-weight: 900;
+    background: #fff0df;
+    border-radius: 10px;
+}
+
+.room-makeover-section-heading h2 {
+    margin: 2px 0 3px;
+    color: #202939;
+    font-size: 16px;
+    font-weight: 850;
+}
+
+.room-makeover-section-heading p {
+    margin: 0;
+    color: #7a8493;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.room-makeover-file-input {
+    display: none;
+}
+
+.room-makeover-dropzone {
+    position: relative;
+    display: grid;
+    width: 100%;
+    min-height: 214px;
+    padding: 0;
+    place-items: center;
+    overflow: hidden;
+    color: #6b7280;
+    background: #fcfcfd;
+    border: 1px dashed #d5dbe5;
+    border-radius: 15px;
+    cursor: pointer;
+}
+
+.room-makeover-dropzone:focus-visible,
+.room-makeover-back:focus-visible,
+.room-makeover-generate:focus-visible,
+.room-makeover-download:focus-visible {
+    outline: 3px solid rgba(230, 126, 34, .4);
+    outline-offset: 3px;
+}
+
+.room-makeover-dropzone.has-image {
+    border-style: solid;
+    border-color: #e2e5eb;
+}
+
+.room-makeover-dropzone > img {
+    width: 100%;
+    max-height: 330px;
+    object-fit: contain;
+    background: #f2f3f5;
+}
+
+.room-makeover-upload-prompt {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 22px;
+    text-align: center;
+}
+
+.room-makeover-upload-prompt strong {
+    color: #303949;
+    font-size: 13px;
+}
+
+.room-makeover-upload-prompt > span:last-child {
+    font-size: 11px;
+}
+
+.room-makeover-upload-icon {
+    display: grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    color: #d66a10;
+    font-size: 26px;
+    background: #fff1e3;
+    border-radius: 14px;
+}
+
+.room-makeover-change-photo {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    padding: 7px 10px;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(23, 32, 51, .78);
+    border-radius: 8px;
+}
+
+.room-makeover-preferences-label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: baseline;
+    margin: 19px 0 8px;
+    color: #303949;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.room-makeover-preferences-label span {
+    color: #8a93a1;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.room-makeover-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    resize: vertical;
+    padding: 11px 12px;
+    color: #303949;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+    background: #fff;
+    border: 1px solid #e0e4eb;
+    border-radius: 11px;
+}
+
+.room-makeover-form textarea:focus {
+    border-color: #ee9b56;
+    outline: 3px solid rgba(230, 126, 34, .12);
+}
+
+.room-makeover-char-count {
+    margin-top: 4px;
+    color: #98a0ac;
+    font-size: 10px;
+    text-align: right;
+}
+
+.room-makeover-error {
+    margin: 10px 0 0;
+    color: #b42318;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.room-makeover-generate {
+    display: flex;
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+    align-items: center;
+    gap: 9px;
+    margin-top: 14px;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 850;
+    background: linear-gradient(110deg, #ed861d, #d95805);
+    border: 0;
+    border-radius: 12px;
+    box-shadow: 0 9px 20px rgba(213, 100, 11, .2);
+    cursor: pointer;
+}
+
+.room-makeover-generate:disabled {
+    cursor: not-allowed;
+    opacity: .6;
+    box-shadow: none;
+}
+
+.room-makeover-spinner {
+    width: 15px;
+    height: 15px;
+    border: 2px solid rgba(255, 255, 255, .45);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: room-makeover-spin .8s linear infinite;
+}
+
+@keyframes room-makeover-spin {
+    to { transform: rotate(360deg); }
+}
+
+.room-makeover-privacy {
+    margin: 10px 0 0;
+    color: #8a93a1;
+    font-size: 10px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.room-makeover-result-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.room-makeover-empty {
+    display: flex;
+    flex: 1;
+    min-height: 300px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    color: #303949;
+    text-align: center;
+    background: linear-gradient(145deg, #fbfcfe, #fff9f3);
+    border: 1px dashed #e1e5ec;
+    border-radius: 15px;
+}
+
+.room-makeover-empty-art {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 21px;
+    color: #8b95a4;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.room-makeover-empty-art span:first-child,
+.room-makeover-empty-art span:last-child {
+    display: grid;
+    width: 98px;
+    height: 76px;
+    place-items: center;
+    color: #a0a7b2;
+    background: linear-gradient(160deg, #f3f4f6, #e9ebef);
+    border: 1px solid #e0e3e8;
+    border-radius: 12px;
+}
+
+.room-makeover-empty-art span:last-child {
+    color: #bd6a2c;
+    background: linear-gradient(160deg, #fff0de, #f7e7d8);
+}
+
+.room-makeover-empty-art span:nth-child(2) {
+    color: #d8771d;
+    font-size: 17px;
+}
+
+.room-makeover-empty > strong {
+    max-width: 300px;
+    font-size: 15px;
+}
+
+.room-makeover-empty > p {
+    max-width: 340px;
+    margin: 8px 0 0;
+    color: #7a8493;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.room-makeover-comparison {
+    min-width: 0;
+}
+
+.room-makeover-compare-frame {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    aspect-ratio: 4 / 3;
+    background: #eff1f4;
+    border-radius: 14px;
+    isolation: isolate;
+}
+
+.room-makeover-compare-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #eff1f4;
+}
+
+.room-makeover-after-layer {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    overflow: hidden;
+}
+
+.room-makeover-image-label {
+    position: absolute;
+    z-index: 2;
+    top: 12px;
+    padding: 6px 9px;
+    color: #fff;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: .08em;
+    background: rgba(23, 32, 51, .72);
+    border-radius: 7px;
+}
+
+.room-makeover-image-label.before {
+    left: 12px;
+}
+
+.room-makeover-image-label.after {
+    right: 12px;
+}
+
+.room-makeover-divider {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    pointer-events: none;
+    background: #fff;
+    box-shadow: 0 0 8px rgba(0, 0, 0, .25);
+    transform: translateX(-1px);
+}
+
+.room-makeover-divider span {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    color: #263246;
+    font-size: 17px;
+    font-weight: 900;
+    background: #fff;
+    border: 1px solid rgba(23, 32, 51, .1);
+    border-radius: 50%;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, .17);
+    transform: translate(-50%, -50%);
+}
+
+.room-makeover-range-label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 13px;
+    color: #6f7887;
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.room-makeover-range-label input {
+    flex: 1;
+    accent-color: #e87513;
+    cursor: ew-resize;
+}
+
+.room-makeover-download {
+    display: inline-flex;
+    margin-top: 18px;
+    padding: 10px 13px;
+    color: #bd590a;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: none;
+    background: #fff3e8;
+    border-radius: 9px;
+}
+
+.room-makeover-disclaimer {
+    margin: 16px 0 0;
+    color: #8a93a1;
+    font-size: 10px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+@media (max-width: 800px) {
+    .room-makeover-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .room-makeover-empty {
+        min-height: 230px;
+    }
+}
+
+@media (max-width: 480px) {
+    .room-makeover-content {
+        width: min(100% - 24px, 560px);
+        padding-top: 30px;
+    }
+
+    .room-makeover-header {
+        min-height: 62px;
+        padding: 0 12px;
+    }
+
+    .room-makeover-brand {
+        font-size: 14px;
+    }
+
+    .room-makeover-back {
+        padding: 8px 10px;
+        font-size: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .room-makeover-spinner {
+        animation-duration: 1.6s;
+    }
+}
